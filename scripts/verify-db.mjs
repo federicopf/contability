@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  addAccount, addMovement, addRecurrence, closeAccount, confirmRecurrence, deleteMovement, initialize,
+  loadAccounts, loadMovements, loadRecurrences, today, updateMovement, updateRecurrence,
+} from '../src/db.ts';
+
+function createAdapter() {
+  const sqlite = new DatabaseSync(':memory:');
+  return {
+    execAsync: async sql => sqlite.exec(sql),
+    runAsync: async (sql, ...params) => sqlite.prepare(sql).run(...params),
+    getAllAsync: async (sql, ...params) => sqlite.prepare(sql).all(...params),
+    getFirstAsync: async (sql, ...params) => sqlite.prepare(sql).get(...params) ?? null,
+    withTransactionAsync: async task => {
+      sqlite.exec('BEGIN');
+      try {
+        await task();
+        sqlite.exec('COMMIT');
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
+
+const db = createAdapter();
+await initialize(db);
+await addAccount(db, 'Conto A', 10000);
+await addAccount(db, 'Conto B', 2000);
+await addRecurrence(db, 'Affitto', 3000, 1, 'monthly', today());
+await closeAccount(db, 1, 2);
+
+let accounts = await loadAccounts(db);
+assert.deepEqual(accounts.map(item => [item.name, item.balance_cents]), [['Conto B', 12000]]);
+assert.equal((await loadRecurrences(db))[0].account_id, 2);
+assert.equal((await loadMovements(db))[0].kind, 'transfer');
+const closureMovementId = (await loadMovements(db))[0].id;
+await assert.rejects(() => deleteMovement(db, closureMovementId), /conto chiuso/);
+
+await addAccount(db, 'Conto A', 0);
+await addMovement(db, 'expense', 5000, today(), 'Spesa', 3, null);
+await assert.rejects(() => closeAccount(db, 3, null), /Scegli un conto/);
+await closeAccount(db, 3, 2);
+accounts = await loadAccounts(db);
+assert.equal(accounts.find(item => item.name === 'Conto B')?.balance_cents, 7000);
+
+await addAccount(db, 'Conto C', 0);
+await addRecurrence(db, 'Abbonamento', 1000, 4, 'monthly', today());
+await closeAccount(db, 4, null);
+assert.equal((await loadRecurrences(db)).some(item => item.description === 'Abbonamento'), false);
+assert.equal((await db.getFirstAsync('SELECT active FROM recurrences WHERE description = ?', 'Abbonamento')).active, 0);
+
+const oldDb = createAdapter();
+await oldDb.execAsync('CREATE TABLE accounts (id INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE, opening_cents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+await oldDb.execAsync("INSERT INTO accounts (name, opening_cents) VALUES ('Esistente', 5000)");
+await initialize(oldDb);
+const columns = await oldDb.getAllAsync('PRAGMA table_info(accounts)');
+assert.equal(columns.some(column => column.name === 'closed_at'), true);
+assert.equal(columns.some(column => column.name === 'opening_debt_cents'), true);
+assert.equal((await loadAccounts(oldDb))[0].balance_cents, 5000);
+
+const cardDb = createAdapter();
+await initialize(cardDb);
+await addAccount(cardDb, 'Banca', 100000);
+await addAccount(cardDb, 'Carta', -20000);
+assert.deepEqual((await loadAccounts(cardDb)).map(item => [item.name, item.opening_cents, item.balance_cents]),
+  [['Banca', 100000, 100000], ['Carta', -20000, -20000]]);
+await addMovement(cardDb, 'expense', 5000, today(), 'Acquisto', 2, null);
+await addMovement(cardDb, 'transfer', 25000, today(), '', 1, 2);
+assert.deepEqual((await loadAccounts(cardDb)).map(item => [item.name, item.balance_cents]),
+  [['Banca', 75000], ['Carta', 0]]);
+
+const editDb = createAdapter();
+await initialize(editDb);
+await addAccount(editDb, 'A', 10000);
+await addAccount(editDb, 'B', 5000);
+await addMovement(editDb, 'expense', 1000, today(), 'Spesa', 1, null);
+let movement = (await loadMovements(editDb))[0];
+await updateMovement(editDb, movement.id, {
+  kind: 'expense', amount_cents: 2500, date: today(), description: 'Correzione',
+  from_account_id: 2, to_account_id: null,
+});
+assert.equal((await loadAccounts(editDb)).find(item => item.name === 'B')?.balance_cents, 2500);
+await deleteMovement(editDb, movement.id);
+assert.equal((await loadAccounts(editDb)).find(item => item.name === 'B')?.balance_cents, 5000);
+
+await addMovement(editDb, 'transfer', 4000, today(), '', 1, 2);
+movement = (await loadMovements(editDb))[0];
+await updateMovement(editDb, movement.id, {
+  kind: 'transfer', amount_cents: 3000, date: today(), description: '',
+  from_account_id: 2, to_account_id: 1,
+});
+assert.equal((await loadAccounts(editDb)).find(item => item.name === 'A')?.balance_cents, 13000);
+await deleteMovement(editDb, movement.id);
+assert.equal((await loadAccounts(editDb)).find(item => item.name === 'A')?.balance_cents, 10000);
+
+await addRecurrence(editDb, 'Vecchia', 1000, 1, 'weekly', today());
+const recurrenceId = (await loadRecurrences(editDb))[0].id;
+await updateRecurrence(editDb, recurrenceId, 'Nuova', 1200, 2, 'monthly', today());
+let recurrence = (await loadRecurrences(editDb))[0];
+assert.deepEqual([recurrence.description, recurrence.amount_cents, recurrence.account_id, recurrence.frequency],
+  ['Nuova', 1200, 2, 'monthly']);
+await confirmRecurrence(editDb, recurrenceId);
+await assert.rejects(() => updateRecurrence(editDb, recurrenceId, 'Nuova', 1200, 2, 'monthly', today()),
+  /già confermata/);
+movement = (await loadMovements(editDb))[0];
+await deleteMovement(editDb, movement.id);
+recurrence = (await loadRecurrences(editDb))[0];
+assert.equal(recurrence.next_due_date, today());
+assert.equal((await loadAccounts(editDb)).find(item => item.name === 'B')?.balance_cents, 5000);
+
+console.log('Verifica SQLite completata: chiusura conti, correzioni movimenti e ricorrenze.');
