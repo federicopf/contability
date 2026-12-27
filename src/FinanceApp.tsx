@@ -1,3 +1,4 @@
+import { FormHeader } from './components/FormHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable,
@@ -506,16 +507,7 @@ export default function FinanceApp() {
             </Pressable>
             <Text style={styles.pageTitle}>Impostazioni</Text>
             {groups.length === 0 && accounts.length === 0 && obligations.length === 0 && <>
-              {importOpen ? <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>Importa dati iniziali</Text>
-                <TextInput style={[styles.input, { minHeight: 140, textAlignVertical: 'top' }]}
-                  multiline autoCorrect={false} autoCapitalize="none" accessibilityLabel="Dati da importare"
-                  placeholder="Incolla qui il blocco dei dati" value={importText} onChangeText={setImportText} />
-                <Button label="Importa" disabled={busy || !importText.trim()} onPress={() => run(
-                  () => importInitialData(db, importText),
-                  () => { setImportText(''); setImportOpen(false); changeTab('home'); },
-                )} />
-              </View> : <Button label="Importa dati iniziali" onPress={() => setImportOpen(true)} />}
+              <Button label="Importa dati iniziali" onPress={() => setImportOpen(true)} />
             </>}
             <View style={styles.settingsDanger}>
               <Text style={styles.settingsDangerTitle}>Riparti da zero</Text>
@@ -549,6 +541,20 @@ export default function FinanceApp() {
       </View>}
     </KeyboardAvoidingView>
 
+    <Modal visible={importOpen} animationType="slide" onRequestClose={() => setImportOpen(false)}>
+      <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
+        <FormHeader title="Importa dati iniziali" saveLabel="Importa" onClose={() => setImportOpen(false)}
+          disabled={busy || !importText.trim()} onSave={() => run(
+            () => importInitialData(db, importText),
+            () => { setImportText(''); setImportOpen(false); changeTab('home'); },
+          )} />
+        <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+          <TextInput style={[styles.input, { minHeight: 140, textAlignVertical: 'top' }]}
+            multiline autoCorrect={false} autoCapitalize="none" accessibilityLabel="Dati da importare"
+            placeholder="Incolla qui il blocco dei dati" value={importText} onChangeText={setImportText} />
+        </ScrollView>
+      </SafeAreaView></SafeAreaProvider>
+    </Modal>
     <Modal visible={deleteOpen} animationType="slide" onRequestClose={() => setDeleteOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
         <View style={styles.modalHeader}>
@@ -592,12 +598,22 @@ export default function FinanceApp() {
 
     <Modal visible={movementOpen} animationType="slide" onRequestClose={() => setMovementOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}>
-          <Text style={styles.cardTitle}>{editingMovementId === null
-            ? kind === 'expense' ? 'Nuova uscita' : kind === 'income' ? 'Nuova entrata' : 'Nuovo trasferimento'
-            : 'Modifica movimento'}</Text>
-          <Pressable onPress={() => setMovementOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
-        </View>
+        <FormHeader title={editingMovementId !== null ? 'Modifica movimento' : kind === 'expense' ? 'Nuova uscita' : kind === 'income' ? 'Nuova entrata' : 'Nuovo trasferimento'}
+          onClose={() => setMovementOpen(false)} disabled={busy || accounts.length === 0}
+          onSave={() => run(async () => {
+              if (kind !== 'income' && fromId === null) throw new Error('Scegli il conto di origine.');
+              if (kind !== 'expense' && toId === null) throw new Error('Scegli il conto di destinazione.');
+              const fromAccountId = kind === 'income' ? null : fromId;
+              const toAccountId = kind === 'expense' ? null : toId;
+              if (editingMovementId === null) {
+                await addMovement(db, kind, parseCents(amount), date, description, fromAccountId, toAccountId);
+              } else {
+                await updateMovement(db, editingMovementId, {
+                  kind, amount_cents: parseCents(amount), date, description,
+                  from_account_id: fromAccountId, to_account_id: toAccountId,
+                });
+              }
+            }, () => setMovementOpen(false))} />
         <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
           {editingMovement?.recurrence_id != null
             ? <Text style={styles.formIntro}>Spesa confermata da una ricorrenza. Le modifiche a questo movimento non cambiano le scadenze future.</Text>
@@ -619,21 +635,6 @@ export default function FinanceApp() {
             value={toId} onChange={setToId} />}
           <DateField label="Data" value={date} onChange={setDate} />
           {kind === 'transfer' && <Field label="Nota facoltativa" value={description} onChangeText={setDescription} />}
-          <Button label={editingMovementId === null ? 'Salva movimento' : 'Salva modifiche'}
-            disabled={busy || accounts.length === 0} onPress={() => run(async () => {
-              if (kind !== 'income' && fromId === null) throw new Error('Scegli il conto di origine.');
-              if (kind !== 'expense' && toId === null) throw new Error('Scegli il conto di destinazione.');
-              const fromAccountId = kind === 'income' ? null : fromId;
-              const toAccountId = kind === 'expense' ? null : toId;
-              if (editingMovementId === null) {
-                await addMovement(db, kind, parseCents(amount), date, description, fromAccountId, toAccountId);
-              } else {
-                await updateMovement(db, editingMovementId, {
-                  kind, amount_cents: parseCents(amount), date, description,
-                  from_account_id: fromAccountId, to_account_id: toAccountId,
-                });
-              }
-            }, () => setMovementOpen(false))} />
           {editingMovementId !== null && <Pressable style={styles.destructiveAction} onPress={() => {
             const id = editingMovementId;
             Alert.alert('Elimina movimento', editingMovement?.recurrence_id != null
@@ -648,42 +649,37 @@ export default function FinanceApp() {
     </Modal>
     <Modal visible={accountOpen} animationType="slide" onRequestClose={() => setAccountOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}>
-          <Text style={styles.cardTitle}>{groupId === null ? 'Nuovo conto' : 'Nuovo sottoconto'}</Text>
-          <Pressable onPress={() => setAccountOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
-        </View>
-        <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-          {groupId === null && <Field label="Nome del conto" value={accountName} onChangeText={setAccountName} placeholder="Es. Intesa" />}
-          <Field label={groupId === null ? 'Nome del primo sottoconto' : 'Nome del sottoconto'} value={subName}
-            onChangeText={setSubName} placeholder="Es. Risparmio" />
-          <Field label="Saldo iniziale (€)" value={opening} onChangeText={setOpening} signed placeholder="0,00" />
-          <Text style={styles.fieldHint}>Lascia vuoto per zero. Per un debito scrivi, ad esempio, -100,00.</Text>
-          <Button label={groupId === null ? 'Crea conto' : 'Crea sottoconto'} disabled={busy} onPress={() => run(
+        <FormHeader title={groupId === null ? 'Nuovo conto' : 'Nuovo sottoconto'}
+          onClose={() => setAccountOpen(false)} disabled={busy}
+          onSave={() => run(
             () => {
               const balance = parseSignedCents(opening.trim() || '0');
               return groupId === null ? addAccountGroup(db, accountName, subName, balance) : addAccount(db, subName, balance, groupId);
             },
             () => { setAccountOpen(false); changeTab('accounts'); },
           )} />
+        <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+          {groupId === null && <Field label="Nome del conto" value={accountName} onChangeText={setAccountName} placeholder="Es. Intesa" />}
+          <Field label={groupId === null ? 'Nome del primo sottoconto' : 'Nome del sottoconto'} value={subName}
+            onChangeText={setSubName} placeholder="Es. Risparmio" />
+          <Field label="Saldo iniziale (€)" value={opening} onChangeText={setOpening} signed placeholder="0,00" />
+          <Text style={styles.fieldHint}>Lascia vuoto per zero. Per un debito scrivi, ad esempio, -100,00.</Text>
         </ScrollView>
       </SafeAreaView></SafeAreaProvider>
     </Modal>
     <Modal visible={recurrenceOpen} animationType="slide" onRequestClose={() => setRecurrenceOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}>
-          <Pressable onPress={() => {
-            if (recurrenceMode === 'form' && editingRecurrenceId !== null && selectedRecurrenceId === editingRecurrenceId) {
-              setRecurrenceMode('details');
-            } else {
-              setRecurrenceOpen(false);
-            }
-          }} accessibilityRole="button" accessibilityLabel="Indietro"><Text style={styles.link}>‹</Text></Pressable>
-          <Text style={styles.rowTitle}>{recurrenceMode === 'details' ? 'Ricorrenza' : editingRecurrenceId === null ? 'Nuova ricorrenza' : 'Modifica ricorrenza'}</Text>
-          {recurrenceMode === 'form' ? <Pressable style={[styles.confirmCompact, busy && styles.disabled]}
-            accessibilityRole="button" disabled={busy || accounts.length === 0} onPress={saveRecurrence}>
-            <Text style={styles.confirmCompactText}>Salva</Text>
-          </Pressable> : <View style={{ width: 30 }} />}
-        </View>
+        {recurrenceMode === 'form' ? <FormHeader
+          title={editingRecurrenceId === null ? 'Nuova ricorrenza' : 'Modifica ricorrenza'}
+          onClose={() => {
+            if (editingRecurrenceId !== null && selectedRecurrenceId === editingRecurrenceId) setRecurrenceMode('details');
+            else setRecurrenceOpen(false);
+          }}
+          disabled={busy || accounts.length === 0} onSave={saveRecurrence} />
+          : <View style={styles.modalHeader}>
+            <Text style={styles.rowTitle}>Ricorrenza</Text>
+            <Pressable onPress={() => setRecurrenceOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
+          </View>}
         {recurrenceMode === 'details' && selectedRecurrence ? <>
           <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent}>
             <View style={styles.detailHero}>

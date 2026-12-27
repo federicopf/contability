@@ -1,3 +1,4 @@
+import { FormHeader } from './components/FormHeader';
 import { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -156,8 +157,17 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
 
     <Modal visible={formOpen} animationType="slide" onRequestClose={() => setFormOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}><Text style={styles.modalTitle}>{editingId === null ? 'Nuovo debito o credito' : 'Modifica voce'}</Text>
-          <Pressable onPress={() => setFormOpen(false)}><Text style={styles.close}>Chiudi</Text></Pressable></View>
+        <FormHeader title={editingId === null ? 'Nuovo debito o credito' : 'Modifica voce'}
+          onClose={() => setFormOpen(false)} disabled={busy}
+          onSave={() => run(async () => {
+            if (editingId === null) {
+              if (linkAccount && accountId === null) throw new Error('Scegli il conto.');
+              await addObligation(db, kind, person, parseCents(amount), description, date, hasDueDate ? dueDate : null,
+                linkAccount ? accountId : null);
+            } else {
+              await updateObligation(db, editingId, person, parseCents(amount), description, date, hasDueDate ? dueDate : null);
+            }
+          }, () => setFormOpen(false))} />
         <ScrollView style={styles.grow} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
           {editingId === null ? <><Text style={styles.label}>Chi deve restituire i soldi?</Text>
           <View style={styles.choiceRow}>
@@ -180,15 +190,6 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
           <Text style={styles.note}>Se non scegli un conto, terrai traccia del debito o credito senza modificare i saldi.</Text></>}
           {editingId !== null && selected?.initial_account_name &&
             <Text style={styles.note}>Movimento iniziale collegato a {selected.initial_account_name}. Le modifiche all'importo aggiornano anche il saldo del conto.</Text>}
-          <ActionButton label={editingId === null ? 'Salva' : 'Salva modifiche'} disabled={busy} onPress={() => run(async () => {
-            if (editingId === null) {
-              if (linkAccount && accountId === null) throw new Error('Scegli il conto.');
-              await addObligation(db, kind, person, parseCents(amount), description, date, hasDueDate ? dueDate : null,
-                linkAccount ? accountId : null);
-            } else {
-              await updateObligation(db, editingId, person, parseCents(amount), description, date, hasDueDate ? dueDate : null);
-            }
-          }, () => setFormOpen(false))} />
         </ScrollView>
       </SafeAreaView></SafeAreaProvider>
     </Modal>
@@ -241,8 +242,14 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
 
     <Modal visible={paymentOpen} animationType="slide" onRequestClose={() => setPaymentOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}><Text style={styles.modalTitle}>Registra rimborso</Text>
-          <Pressable onPress={() => setPaymentOpen(false)}><Text style={styles.close}>Chiudi</Text></Pressable></View>
+        <FormHeader title="Registra rimborso"
+          onClose={() => setPaymentOpen(false)} disabled={busy || !selected}
+          onSave={() => run(async () => {
+            if (!selected) return;
+            if (paymentLinkAccount && paymentAccountId === null) throw new Error('Scegli il conto.');
+            await payObligation(db, selected.id, parseCents(paymentAmount), paymentDate,
+              paymentLinkAccount ? paymentAccountId : null);
+          }, async () => { await reloadPayments(); setPaymentOpen(false); })} />
         {selected && <><ScrollView style={styles.grow} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
           <View style={styles.remainingBanner}><Text style={styles.remainingLabel}>ANCORA DA SALDARE</Text>
             <Text style={styles.remainingAmount}>{euro(selected.remaining_cents)}</Text></View>
@@ -252,11 +259,6 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
             ? 'Aggiungi l’incasso al conto scelto' : 'Scala il pagamento dal conto scelto'}
             value={paymentLinkAccount} onPress={() => { setPaymentLinkAccount(!paymentLinkAccount); setPaymentAccountId(null); }} />
           {paymentLinkAccount && <SelectField label="Conto" value={paymentAccountId} options={accountChoices} onChange={setPaymentAccountId} />}
-          <ActionButton label="Conferma rimborso" disabled={busy} onPress={() => run(async () => {
-            if (paymentLinkAccount && paymentAccountId === null) throw new Error('Scegli il conto.');
-            await payObligation(db, selected.id, parseCents(paymentAmount), paymentDate,
-              paymentLinkAccount ? paymentAccountId : null);
-          }, async () => { await reloadPayments(); setPaymentOpen(false); })} />
         </ScrollView>
         </>}
       </SafeAreaView></SafeAreaProvider>
