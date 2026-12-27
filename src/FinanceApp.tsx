@@ -458,17 +458,10 @@ export default function FinanceApp() {
             <Pressable style={styles.backButton} onPress={() => changeTab('home')} accessibilityRole="button">
               <Text style={styles.back}>‹  Torna alla Home</Text>
             </Pressable>
-            <Text style={styles.eyebrow}>PREFERENZE</Text>
             <Text style={styles.pageTitle}>Impostazioni</Text>
-            <Text style={styles.pageSubhead}>Gestisci i dati salvati su questo dispositivo.</Text>
-            <View style={styles.settingsInfo}>
-              <Text style={styles.settingsInfoTitle}>Dati locali</Text>
-              <Text style={styles.settingsInfoText}>Conti, movimenti, ricorrenze, debiti e crediti sono salvati nel database dell'app su questo telefono.</Text>
-            </View>
-            <SectionHeading title="Riparti da zero" />
             <View style={styles.settingsDanger}>
-              <Text style={styles.settingsDangerTitle}>Cancella tutti i dati</Text>
-              <Text style={styles.settingsDangerText}>Elimina definitivamente conti, movimenti, ricorrenze, debiti, crediti e relativi rimborsi. L'operazione non può essere annullata.</Text>
+              <Text style={styles.settingsDangerTitle}>Riparti da zero</Text>
+              <Text style={styles.settingsDangerText}>Elimina conti, movimenti, ricorrenze, debiti e crediti. Non si può annullare.</Text>
               <Pressable style={[styles.settingsWipeButton, busy && styles.disabled]} disabled={busy}
                 accessibilityRole="button" onPress={() => Alert.alert(
                   'Cancellare tutti i dati?',
@@ -783,10 +776,7 @@ const styles = StyleSheet.create({
   deleteWarningText: { color: '#7b542c', fontSize: 13, lineHeight: 19 },
   deleteConfirm: { backgroundColor: '#af443b', borderRadius: 13, minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 15 },
   deleteConfirmText: { color: '#fff', fontSize: 14, fontWeight: '800', textAlign: 'center' },
-  settingsInfo: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e9e2', borderRadius: 18, padding: 20 },
-  settingsInfoTitle: { color: '#203c32', fontSize: 16, fontWeight: '800' },
-  settingsInfoText: { color: '#687a6f', fontSize: 13, lineHeight: 20, marginTop: 7 },
-  settingsDanger: { backgroundColor: '#fff6f4', borderWidth: 1.5, borderColor: '#e1a79d', borderRadius: 18, padding: 20 },
+  settingsDanger: { backgroundColor: '#fff6f4', borderWidth: 1.5, borderColor: '#e1a79d', borderRadius: 18, padding: 20, marginTop: 12 },
   settingsDangerTitle: { color: '#a83831', fontSize: 17, fontWeight: '800' },
   settingsDangerText: { color: '#856760', fontSize: 13, lineHeight: 20, marginTop: 8, marginBottom: 17 },
   settingsWipeButton: { backgroundColor: '#af443b', borderRadius: 12, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
