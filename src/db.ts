@@ -582,10 +582,11 @@ export async function updateRecurrence(
   if (result.changes === 0) throw new Error('Ricorrenza non disponibile.');
 }
 
-export async function confirmRecurrence(db: SQLiteDatabase, id: number): Promise<void> {
+export async function confirmRecurrence(db: SQLiteDatabase, id: number, expectedDate?: string): Promise<void> {
   await db.withTransactionAsync(async () => {
     const item = await db.getFirstAsync<Recurrence>('SELECT * FROM recurrences WHERE id = ? AND active = 1', id);
     if (!item) throw new Error('Spesa ricorrente non disponibile.');
+    if (expectedDate && item.next_due_date !== expectedDate) throw new Error('La scadenza è già cambiata. Riapri la ricorrenza.');
     if (item.next_due_date > today()) throw new Error('Questa spesa non è ancora in scadenza.');
     await db.runAsync(
       `INSERT INTO movements (kind, amount_cents, date, description, from_account_id, recurrence_id, recurrence_due_date)

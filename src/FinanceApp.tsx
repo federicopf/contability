@@ -10,7 +10,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   Account, AccountGroup, Frequency, Movement, Obligation, Recurrence, addAccount, addAccountGroup, addMovement, addRecurrence, closeAccount,
   confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadObligations, loadRecurrences, parseCents, parseSignedCents,
-  loadAccountGroups, setRecurrenceActive, today, updateMovement, updateRecurrence, wipeAllData,
+  loadAccountGroups, nextDue, setRecurrenceActive, today, updateMovement, updateRecurrence, wipeAllData,
 } from './db';
 import { DateField, DescriptionField, SelectField, formatDate } from './components/EntryFields';
 import ObligationsScreen from './ObligationsScreen';
@@ -221,9 +221,9 @@ export default function FinanceApp() {
   };
 
   const confirmDue = (item: Recurrence) => {
-    Alert.alert('Conferma spesa', `Registrare ${euro(item.amount_cents)} su ${item.account_name}?`, [
+    Alert.alert(`Registra ${item.description}`, `${formatDate(item.next_due_date)} · ${euro(item.amount_cents)} · ${item.account_name}`, [
       { text: 'Annulla', style: 'cancel' },
-      { text: 'Conferma', onPress: () => run(() => confirmRecurrence(db, item.id)) },
+      { text: 'Registra', onPress: () => run(() => confirmRecurrence(db, item.id, item.next_due_date)) },
     ]);
   };
 
@@ -241,8 +241,36 @@ export default function FinanceApp() {
   const accountMovements = currentAccount
     ? movements.filter(item => item.from_account_id === currentAccount.id || item.to_account_id === currentAccount.id)
     : [];
-  const dueItems = recurrences.filter(item => item.active && item.next_due_date <= today());
+  const currentDate = today();
+  const dueItems = recurrences.filter(item => item.active && item.next_due_date <= currentDate);
+  let pendingCount = 0;
+  let pendingTotal = 0;
+  for (const item of dueItems) {
+    for (let date = item.next_due_date; date <= currentDate;) {
+      pendingCount++;
+      pendingTotal += item.amount_cents;
+      const next = nextDue(date, item.frequency, item.anchor_day, item.anchor_month);
+      if (next <= date) break;
+      date = next;
+    }
+  }
   const selectedRecurrence = recurrences.find(item => item.id === selectedRecurrenceId);
+  const recurrenceHistory = selectedRecurrence ? movements.filter(item =>
+    item.kind === 'expense' && item.obligation_id === null &&
+    item.description.trim().toLocaleLowerCase('it-IT') === selectedRecurrence.description.trim().toLocaleLowerCase('it-IT'),
+  ) : [];
+  const saveRecurrence = () => run(async () => {
+    if (recAccountId === null) throw new Error('Scegli il sottoconto da addebitare.');
+    const cents = parseCents(recAmount);
+    if (editingRecurrenceId === null) {
+      await addRecurrence(db, recDescription, cents, recAccountId, frequency, dueDate);
+    } else {
+      await updateRecurrence(db, editingRecurrenceId, recDescription, cents, recAccountId, frequency, dueDate);
+    }
+  }, () => {
+    if (editingRecurrenceId === selectedRecurrenceId && editingRecurrenceId !== null) setRecurrenceMode('details');
+    else setRecurrenceOpen(false);
+  });
   const dueIds = new Set(dueItems.map(item => item.id));
   const otherRecurrences = recurrences.filter(item => !dueIds.has(item.id));
   const month = today().slice(0, 7);
@@ -310,7 +338,7 @@ export default function FinanceApp() {
             {dueItems.length > 0 && <Pressable style={styles.dueBanner} onPress={() => changeTab('recurrences')}>
               <View style={styles.rowMain}><Text style={styles.dueTitle}>Spese da confermare</Text>
                 <Text style={styles.dueHint}>Apri le ricorrenze per registrarle</Text></View>
-              <Text style={styles.dueCount}>{dueItems.length}  ›</Text>
+              <Text style={styles.dueCount}>{pendingCount}  ›</Text>
             </Pressable>}
             {accounts.length > 0 ? <>
               <SectionHeading title="Nuovo movimento" />
@@ -434,20 +462,17 @@ export default function FinanceApp() {
           </>}
 
           {tab === 'recurrences' && <>
-            <Text style={styles.eyebrow}>PAGAMENTI PERIODICI</Text>
             <View style={styles.pageHeading}>
               <Text style={[styles.pageTitle, styles.inlineTitle]}>Ricorrenze</Text>
               <Pressable style={styles.addAction} onPress={() => openRecurrence()} accessibilityRole="button">
                 <Text style={styles.addActionText}>+  Aggiungi</Text>
               </Pressable>
             </View>
-            <Text style={styles.pageSubhead}>Ogni spesa viene registrata solo dopo la tua conferma.</Text>
-            <SectionHeading title={`Da confermare${dueItems.length > 0 ? `  ·  ${dueItems.length}` : ''}`} />
-            {dueItems.length === 0 && <View style={styles.allClear}><Text style={styles.allClearIcon}>✓</Text>
-              <View style={styles.rowMain}><Text style={styles.allClearTitle}>Tutto in ordine</Text>
-                <Text style={styles.allClearHint}>Nessuna scadenza in attesa</Text></View></View>}
+            <View style={styles.accountsTotal}>
+              <Text style={styles.accountsTotalLabel}>{pendingCount} da registrare</Text>
+              <Text style={styles.accountsTotalValue}>{euro(pendingTotal)}</Text>
+            </View>
             {dueItems.map(item => <View key={item.id} style={[styles.recurrenceCard, styles.dueCard]}>
-              <Text style={styles.dueEyebrow}>DA CONFERMARE</Text>
               <View style={styles.recurrenceTop}>
                 <Text style={styles.recurrenceName}>{item.description}</Text>
                 <Text style={styles.recurrenceAmount}>{euro(item.amount_cents)}</Text>
@@ -458,28 +483,21 @@ export default function FinanceApp() {
                   <Text style={styles.manageText}>Gestisci</Text>
                 </Pressable>
                 <Pressable style={styles.confirmCompact} disabled={busy} onPress={() => confirmDue(item)}>
-                  <Text style={styles.confirmCompactText}>Conferma spesa</Text>
+                  <Text style={styles.confirmCompactText}>Registra pagamento</Text>
                 </Pressable>
               </View>
             </View>)}
             {recurrences.length === 0 && <Text style={styles.empty}>Aggiungi la prima spesa ricorrente per iniziare.</Text>}
-            {otherRecurrences.length > 0 && <SectionHeading title="Tutte le ricorrenze" />}
-            {otherRecurrences.map(item => <View key={item.id} style={styles.recurrenceCard}>
+            {otherRecurrences.length > 0 && <SectionHeading title={`Programmate e in pausa · ${otherRecurrences.length}`} />}
+            {otherRecurrences.map(item => <Pressable key={item.id} style={styles.recurrenceCard}
+              accessibilityRole="button" onPress={() => openRecurrenceDetails(item)}>
               <View style={styles.recurrenceTop}>
                 <Text style={styles.recurrenceName}>{item.description}</Text>
                 <Text style={styles.recurrenceAmount}>{euro(item.amount_cents)}</Text>
               </View>
               <Text style={styles.muted}>{frequencyLabel[item.frequency]}  ·  {item.account_name}</Text>
-              <Text style={styles.recurrenceNext}>Prossima scadenza  {formatDate(item.next_due_date)}</Text>
-              <View style={styles.recurrenceActions}>
-                <View style={[styles.statusPill, !item.active && styles.statusPaused]}>
-                  <Text style={[styles.statusText, !item.active && styles.statusPausedText]}>{item.active ? 'Attiva' : 'In pausa'}</Text>
-                </View>
-                <Pressable style={styles.manageButton} onPress={() => openRecurrenceDetails(item)} accessibilityRole="button">
-                  <Text style={styles.manageText}>Gestisci</Text>
-                </Pressable>
-              </View>
-            </View>)}
+              <Text style={styles.recurrenceNext}>{item.active ? `Prossima: ${formatDate(item.next_due_date)}` : 'In pausa'}  ›</Text>
+            </Pressable>)}
           </>}
           {tab === 'obligations' && <ObligationsScreen accounts={accounts} obligations={obligations} onChanged={refresh} />}
           {tab === 'settings' && <>
@@ -653,14 +671,18 @@ export default function FinanceApp() {
     <Modal visible={recurrenceOpen} animationType="slide" onRequestClose={() => setRecurrenceOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
         <View style={styles.modalHeader}>
-          <Text style={styles.cardTitle}>{recurrenceMode === 'details' ? 'Ricorrenza' : editingRecurrenceId === null ? 'Nuova ricorrenza' : 'Modifica ricorrenza'}</Text>
           <Pressable onPress={() => {
             if (recurrenceMode === 'form' && editingRecurrenceId !== null && selectedRecurrenceId === editingRecurrenceId) {
               setRecurrenceMode('details');
             } else {
               setRecurrenceOpen(false);
             }
-          }}><Text style={styles.link}>{recurrenceMode === 'form' && editingRecurrenceId !== null && selectedRecurrenceId === editingRecurrenceId ? 'Indietro' : 'Chiudi'}</Text></Pressable>
+          }} accessibilityRole="button" accessibilityLabel="Indietro"><Text style={styles.link}>‹</Text></Pressable>
+          <Text style={styles.rowTitle}>{recurrenceMode === 'details' ? 'Ricorrenza' : editingRecurrenceId === null ? 'Nuova ricorrenza' : 'Modifica ricorrenza'}</Text>
+          {recurrenceMode === 'form' ? <Pressable style={[styles.confirmCompact, busy && styles.disabled]}
+            accessibilityRole="button" disabled={busy || accounts.length === 0} onPress={saveRecurrence}>
+            <Text style={styles.confirmCompactText}>Salva</Text>
+          </Pressable> : <View style={{ width: 30 }} />}
         </View>
         {recurrenceMode === 'details' && selectedRecurrence ? <>
           <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent}>
@@ -680,8 +702,10 @@ export default function FinanceApp() {
               <DetailLine label="Prossima scadenza" value={formatDate(selectedRecurrence.next_due_date)} />
             </View>
             {selectedRecurrence.active && selectedRecurrence.next_due_date <= today() &&
-              <View style={styles.detailPrimaryAction}><Button label="Conferma e registra spesa" disabled={busy}
-                onPress={() => confirmDue(selectedRecurrence)} /></View>}
+              <View style={styles.detailPrimaryAction}>
+                <Button label={`Registra il pagamento del ${formatDate(selectedRecurrence.next_due_date)}`}
+                  disabled={busy} onPress={() => confirmDue(selectedRecurrence)} />
+              </View>}
             <Text style={styles.detailSectionTitle}>Gestione</Text>
             <Pressable style={styles.detailAction} onPress={() => editRecurrence(selectedRecurrence)} accessibilityRole="button">
               <View style={styles.detailActionIcon}><Text style={styles.detailActionSymbol}>✎</Text></View>
@@ -701,6 +725,9 @@ export default function FinanceApp() {
               </View>
               <Text style={styles.rowChevron}>›</Text>
             </Pressable>
+            <SectionHeading title={`Movimenti con questo nome · ${recurrenceHistory.length}`} />
+            {recurrenceHistory.length === 0 && <Text style={styles.empty}>Nessun movimento con questa descrizione.</Text>}
+            {recurrenceHistory.map(item => <MovementRow key={item.id} item={item} />)}
           </ScrollView>
         </> : recurrenceMode === 'form' && <>
           <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
@@ -712,15 +739,6 @@ export default function FinanceApp() {
             ]} />
             <DateField label={editingRecurrenceId === null ? 'Prima scadenza' : 'Prossima scadenza'} value={dueDate} onChange={setDueDate} />
             <SelectField label="Sottoconto da addebitare" options={accountChoices} value={recAccountId} onChange={setRecAccountId} />
-            <Button label={editingRecurrenceId === null ? 'Crea ricorrenza' : 'Salva modifiche'}
-              disabled={busy || accounts.length === 0} onPress={() => run(async () => {
-                if (recAccountId === null) throw new Error('Scegli il conto da addebitare.');
-                if (editingRecurrenceId === null) {
-                  await addRecurrence(db, recDescription, parseCents(recAmount), recAccountId, frequency, dueDate);
-                } else {
-                  await updateRecurrence(db, editingRecurrenceId, recDescription, parseCents(recAmount), recAccountId, frequency, dueDate);
-                }
-              }, () => { setRecDescription(''); setRecAmount(''); setRecurrenceOpen(false); })} />
           </ScrollView>
         </>}
       </SafeAreaView></SafeAreaProvider>
