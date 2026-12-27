@@ -50,7 +50,7 @@ export function DateField({ label, value, onChange }: {
     <Pressable onPress={showPicker} style={styles.input} accessibilityRole="button"
       accessibilityLabel={`${label}: ${formatDate(value)}. Apri calendario`}>
       <Text style={styles.inputText}>{formatDate(value)}</Text>
-      <Text style={styles.affordance}>Calendario</Text>
+      <Text style={styles.affordance}>Scegli data ›</Text>
     </Pressable>
     {Platform.OS === 'ios' && <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
       <View style={styles.backdrop}>
@@ -126,16 +126,16 @@ export function DescriptionField({ value, onChange, suggestions }: {
 }
 
 const styles = StyleSheet.create({
-  field: { marginBottom: 13 },
-  label: { color: '#40574b', fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  field: { marginBottom: 19 },
+  label: { color: '#3e5a4b', fontSize: 13, fontWeight: '800', marginBottom: 8 },
   input: {
-    borderWidth: 1, borderColor: '#d5ded6', borderRadius: 11,
-    paddingHorizontal: 13, paddingVertical: 10, backgroundColor: '#fbfcfa',
+    borderWidth: 1, borderColor: '#d6e0d7', borderRadius: 13,
+    paddingHorizontal: 15, paddingVertical: 13, backgroundColor: '#fff', minHeight: 50,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
   },
-  inputText: { color: '#203c32', fontSize: 15 },
+  inputText: { color: '#203c32', fontSize: 15, fontWeight: '600', flexShrink: 1 },
   placeholder: { color: '#8b939f' },
-  affordance: { color: '#1e5b4b', fontSize: 12, fontWeight: '700', marginLeft: 12 },
+  affordance: { color: '#176451', fontSize: 12, fontWeight: '800', marginLeft: 12 },
   chevron: {
     width: 10, height: 10, marginRight: 5, marginTop: -5,
     borderRightWidth: 2, borderBottomWidth: 2, borderColor: '#5d7567',
@@ -143,9 +143,9 @@ const styles = StyleSheet.create({
   },
   chevronOpen: { marginTop: 5, transform: [{ rotate: '225deg' }] },
   textInput: {
-    borderWidth: 1, borderColor: '#d5ded6', borderRadius: 11,
-    paddingHorizontal: 13, paddingVertical: 10, color: '#203c32',
-    fontSize: 15, backgroundColor: '#fbfcfa',
+    borderWidth: 1, borderColor: '#d6e0d7', borderRadius: 13,
+    paddingHorizontal: 15, paddingVertical: 13, color: '#203c32', minHeight: 50,
+    fontSize: 16, backgroundColor: '#fff',
   },
   suggestions: { borderWidth: 1, borderColor: '#d5ded6', borderRadius: 10, backgroundColor: '#fff', marginTop: 4 },
   suggestion: { paddingHorizontal: 13, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e1e8e2' },

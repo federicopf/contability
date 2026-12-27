@@ -32,9 +32,18 @@ function QuickAction({ label, symbol, onPress, disabled = false }: {
 }) {
   return <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button"
     style={[styles.quickAction, disabled && styles.disabled]}>
-    <Text style={styles.quickSymbol}>{symbol}</Text>
+    <View style={styles.quickIcon}><Text style={styles.quickSymbol}>{symbol}</Text></View>
     <Text style={styles.quickLabel}>{label}</Text>
   </Pressable>;
+}
+
+function SectionHeading({ title, action, onPress }: { title: string; action?: string; onPress?: () => void }) {
+  return <View style={styles.sectionHeading}>
+    <Text style={styles.sectionTitle}>{title}</Text>
+    {action && onPress && <Pressable onPress={onPress} accessibilityRole="button" hitSlop={8}>
+      <Text style={styles.sectionAction}>{action}</Text>
+    </Pressable>}
+  </View>;
 }
 
 function Field({ label, value, onChangeText, numeric = false, placeholder }: {
@@ -224,6 +233,7 @@ export default function FinanceApp() {
   const monthlyExpenses = movements.filter(item => item.kind === 'expense' && item.date.startsWith(month))
     .reduce((sum, item) => sum + item.amount_cents, 0);
   const totalBalance = accounts.reduce((sum, account) => sum + account.balance_cents, 0);
+  const monthLabel = new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(new Date());
 
   const showAccount = (id: number) => {
     contentRef.current?.scrollTo({ y: 0, animated: false });
@@ -245,24 +255,31 @@ export default function FinanceApp() {
       <ScrollView ref={contentRef} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {loading ? <ActivityIndicator size="large" color="#1e5b4b" /> : <>
           {tab === 'home' && <>
-            <Text style={styles.pageTitle}>Panoramica</Text>
+            <Text style={styles.eyebrow}>CONTABILITY</Text>
+            <Text style={styles.pageTitle}>Il tuo denaro</Text>
+            <Text style={styles.pageSubhead}>Una panoramica chiara dei tuoi conti.</Text>
             <View style={styles.summary}>
-              <Text style={styles.summaryLabel}>Saldo totale</Text>
+              <Text style={styles.summaryLabel}>SALDO COMPLESSIVO</Text>
               <Text style={styles.summaryValue}>{euro(totalBalance)}</Text>
-              <Text style={styles.summaryHint}>{accounts.length} {accounts.length === 1 ? 'conto' : 'conti'} collegati</Text>
+              <View style={styles.summaryFooter}>
+                <Text style={styles.summaryHint}>{accounts.length} {accounts.length === 1 ? 'conto' : 'conti'} collegati</Text>
+                <Text style={styles.summaryHint}>{monthLabel}</Text>
+              </View>
             </View>
+            <SectionHeading title="Questo mese" />
             <View style={styles.stats}>
-              <View style={[styles.stat, styles.statDivider]}><Text style={styles.statLabel}>Entrate del mese</Text>
+              <View style={[styles.stat, styles.incomeStat]}><Text style={styles.statLabel}>↑  Entrate</Text>
                 <Text style={styles.positive}>{euro(monthlyIncome)}</Text></View>
-              <View style={styles.stat}><Text style={styles.statLabel}>Uscite del mese</Text>
+              <View style={[styles.stat, styles.expenseStat]}><Text style={styles.statLabel}>↓  Uscite</Text>
                 <Text style={styles.negative}>{euro(monthlyExpenses)}</Text></View>
             </View>
             {dueItems.length > 0 && <Pressable style={styles.dueBanner} onPress={() => changeTab('recurrences')}>
-              <Text style={styles.rowTitle}>Spese da confermare</Text>
-              <Text style={styles.dueCount}>{dueItems.length}</Text>
+              <View style={styles.rowMain}><Text style={styles.dueTitle}>Spese da confermare</Text>
+                <Text style={styles.dueHint}>Apri le ricorrenze per registrarle</Text></View>
+              <Text style={styles.dueCount}>{dueItems.length}  ›</Text>
             </Pressable>}
             {accounts.length > 0 ? <>
-              <Text style={styles.sectionTitle}>Aggiungi movimento</Text>
+              <SectionHeading title="Nuovo movimento" />
               <View style={styles.quickActions}>
                 <QuickAction label="Uscita" symbol="−" onPress={() => openMovement('expense')} />
                 <QuickAction label="Entrata" symbol="+" onPress={() => openMovement('income')} />
@@ -273,20 +290,23 @@ export default function FinanceApp() {
               <Text style={styles.emptyCopy}>Aggiungi un conto per registrare entrate, uscite e trasferimenti.</Text>
               <Button label="Crea un conto" onPress={() => setAccountOpen(true)} />
             </View>}
-            <Text style={styles.sectionTitle}>Ultimi movimenti</Text>
+            <SectionHeading title="Ultimi movimenti" action="Vedi conti ›" onPress={() => changeTab('accounts')} />
             {movements.length === 0 && <Text style={styles.empty}>Nessun movimento registrato.</Text>}
             {movements.slice(0, 5).map(item => <MovementRow key={item.id} item={item}
               onPress={canEditMovement(item) ? () => editMovement(item) : undefined} />)}
           </>}
 
           {tab === 'accounts' && !currentAccount && <>
+            <Text style={styles.eyebrow}>I TUOI CONTI</Text>
             <View style={styles.pageHeading}>
               <Text style={[styles.pageTitle, styles.inlineTitle]}>Conti</Text>
               <Pressable style={styles.addAction} onPress={() => setAccountOpen(true)} accessibilityRole="button">
-                <Text style={styles.addActionText}>+ Nuovo</Text>
+                <Text style={styles.addActionText}>+  Aggiungi</Text>
               </Pressable>
             </View>
-            <Text style={styles.pageSubhead}>{accounts.length} {accounts.length === 1 ? 'conto' : 'conti'} · Saldo totale {euro(totalBalance)}</Text>
+            <Text style={styles.pageSubhead}>{accounts.length} {accounts.length === 1 ? 'conto attivo' : 'conti attivi'}</Text>
+            <View style={styles.accountsTotal}><Text style={styles.accountsTotalLabel}>TOTALE DISPONIBILE</Text>
+              <Text style={styles.accountsTotalValue}>{euro(totalBalance)}</Text></View>
             {accounts.length === 0 && <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>Nessun conto</Text>
               <Text style={styles.emptyCopy}>Crea il primo conto per iniziare a tenere traccia del denaro.</Text>
@@ -295,32 +315,35 @@ export default function FinanceApp() {
             {accounts.map(account => {
               const linked = recurrences.filter(item => item.account_id === account.id && item.active).length;
               return <Pressable key={account.id} style={styles.accountCard} onPress={() => showAccount(account.id)}>
+                <View style={styles.accountIcon}><Text style={styles.accountIconText}>{account.name.trim().charAt(0).toUpperCase()}</Text></View>
                 <View style={styles.rowMain}>
-                  <Text style={styles.rowTitle}>{account.name}</Text>
-                  <Text style={styles.muted}>{linked === 0 ? 'Nessuna ricorrenza' : linked === 1 ? '1 ricorrenza collegata' : `${linked} ricorrenze collegate`}</Text>
+                  <Text style={styles.accountName}>{account.name}</Text>
+                  <Text style={styles.muted}>{linked === 0 ? 'Nessuna ricorrenza' : linked === 1 ? '1 ricorrenza' : `${linked} ricorrenze`}</Text>
                 </View>
-                <View style={styles.accountAside}><Text style={[styles.rowAmount, account.balance_cents < 0 && styles.negative]}>{euro(account.balance_cents)}</Text><Text style={styles.accountChevron}>›</Text></View>
+                <View style={styles.accountAside}><Text style={[styles.accountBalance, account.balance_cents < 0 && styles.negative]}>{euro(account.balance_cents)}</Text><Text style={styles.accountChevron}>›</Text></View>
               </Pressable>;
             })}
           </>}
 
           {tab === 'accounts' && currentAccount && <>
-            <Pressable onPress={() => {
+            <Pressable style={styles.backButton} onPress={() => {
               contentRef.current?.scrollTo({ y: 0, animated: false });
               setSelectedAccountId(null);
-            }}><Text style={styles.back}>‹ Tutti i conti</Text></Pressable>
+            }}><Text style={styles.back}>‹  Tutti i conti</Text></Pressable>
+            <Text style={styles.eyebrow}>DETTAGLIO CONTO</Text>
             <Text style={styles.pageTitle}>{currentAccount.name}</Text>
             <View style={styles.summary}>
-              <Text style={styles.summaryLabel}>Saldo del conto</Text>
+              <Text style={styles.summaryLabel}>SALDO ATTUALE</Text>
               <Text style={styles.summaryValue}>{euro(currentAccount.balance_cents)}</Text>
               <Text style={styles.summaryHint}>Saldo iniziale {euro(currentAccount.opening_cents)}</Text>
             </View>
+            <SectionHeading title="Registra" />
             <View style={styles.quickActions}>
               <QuickAction label="Uscita" symbol="−" onPress={() => openMovement('expense', currentAccount.id)} />
               <QuickAction label="Entrata" symbol="+" onPress={() => openMovement('income', currentAccount.id)} />
               <QuickAction label="Trasferisci" symbol="→" onPress={() => openMovement('transfer', currentAccount.id)} disabled={accounts.length < 2} />
             </View>
-            <Text style={styles.sectionTitle}>Movimenti</Text>
+            <SectionHeading title="Movimenti" />
             {accountMovements.length === 0 &&
               <Text style={styles.empty}>Nessun movimento per questo conto.</Text>}
             {(showAllAccountMovements ? accountMovements : accountMovements.slice(0, 6))
@@ -330,12 +353,7 @@ export default function FinanceApp() {
               accessibilityRole="button" style={styles.showMore}>
               <Text style={styles.showMoreText}>{showAllAccountMovements ? 'Mostra meno' : `Mostra tutti (${accountMovements.length})`}</Text>
             </Pressable>}
-            <View style={styles.sectionHeading}>
-              <Text style={styles.sectionTitle}>Ricorrenze del conto</Text>
-              <Pressable onPress={() => {
-                openRecurrence(currentAccount.id);
-              }} accessibilityRole="button"><Text style={styles.sectionAction}>+ Aggiungi</Text></Pressable>
-            </View>
+            <SectionHeading title="Ricorrenze del conto" action="+ Aggiungi" onPress={() => openRecurrence(currentAccount.id)} />
             {recurrences.filter(item => item.account_id === currentAccount.id).length === 0 &&
               <Text style={styles.empty}>Nessuna ricorrenza collegata.</Text>}
             {recurrences.filter(item => item.account_id === currentAccount.id).map(item =>
@@ -347,66 +365,56 @@ export default function FinanceApp() {
                 <Text style={styles.rowAmount}>{euro(item.amount_cents)}</Text>
                 <Text style={styles.rowChevron}>›</Text>
               </Pressable>)}
-            <Pressable onPress={() => {
+            <SectionHeading title="Gestione conto" />
+            <Pressable style={styles.deleteEntry} accessibilityRole="button" onPress={() => {
               setDeleteTargetId(null);
-              setDeleteOpen(!deleteOpen);
-            }}><Text style={styles.deleteLink}>Elimina conto</Text></Pressable>
-            {deleteOpen && <View style={styles.deleteCard}>
-              <Text style={styles.cardTitle}>Elimina {currentAccount.name}</Text>
-              <Text style={styles.deleteInfo}>Saldo attuale: {euro(currentAccount.balance_cents)}</Text>
-              <Text style={styles.deleteInfo}>{currentAccount.balance_cents === 0
-                ? 'Puoi eliminare questo conto. Se scegli un altro conto, anche le ricorrenze verranno spostate lì; altrimenti saranno sospese.'
-                : 'Scegli un altro conto: il saldo o il debito verrà trasferito prima della chiusura. Anche le ricorrenze passeranno al conto scelto.'}</Text>
-              {accounts.length > 1 && <SelectField label={currentAccount.balance_cents === 0
-                ? 'Altro conto (facoltativo)' : 'Conto di destinazione'}
-                options={accountChoices.filter(choice => choice.value !== currentAccount.id)}
-                value={deleteTargetId} onChange={setDeleteTargetId} />}
-              {currentAccount.balance_cents !== 0 && accounts.length === 1 &&
-                <Text style={styles.hint}>Crea prima un altro conto.</Text>}
-              <Button label="Conferma eliminazione"
-                disabled={busy || (currentAccount.balance_cents !== 0 && deleteTargetId === null)}
-                onPress={() => Alert.alert('Elimina conto', `Eliminare ${currentAccount.name}?`, [
-                  { text: 'Annulla', style: 'cancel' },
-                  { text: 'Elimina', style: 'destructive', onPress: () => run(
-                    () => closeAccount(db, currentAccount.id, deleteTargetId),
-                    () => { setDeleteOpen(false); setSelectedAccountId(null); },
-                  ) },
-                ])} />
-            </View>}
+              setDeleteOpen(true);
+            }}>
+              <View style={styles.deleteIcon}><Text style={styles.deleteIconText}>×</Text></View>
+              <View style={styles.rowMain}><Text style={styles.deleteEntryTitle}>Elimina conto</Text>
+                <Text style={styles.deleteEntryHint}>Chiudi il conto e conserva lo storico</Text></View>
+              <Text style={styles.deleteChevron}>›</Text>
+            </Pressable>
           </>}
 
           {tab === 'recurrences' && <>
+            <Text style={styles.eyebrow}>PAGAMENTI PERIODICI</Text>
             <View style={styles.pageHeading}>
               <Text style={[styles.pageTitle, styles.inlineTitle]}>Ricorrenze</Text>
               <Pressable style={styles.addAction} onPress={() => openRecurrence()} accessibilityRole="button">
-                <Text style={styles.addActionText}>+ Nuova</Text>
+                <Text style={styles.addActionText}>+  Aggiungi</Text>
               </Pressable>
             </View>
-            <Text style={styles.sectionTitle}>Da confermare {dueItems.length > 0 ? `(${dueItems.length})` : ''}</Text>
-            {dueItems.length === 0 && <Text style={styles.empty}>Tutto in ordine, nessuna scadenza da confermare.</Text>}
+            <Text style={styles.pageSubhead}>Ogni spesa viene registrata solo dopo la tua conferma.</Text>
+            <SectionHeading title={`Da confermare${dueItems.length > 0 ? `  ·  ${dueItems.length}` : ''}`} />
+            {dueItems.length === 0 && <View style={styles.allClear}><Text style={styles.allClearIcon}>✓</Text>
+              <View style={styles.rowMain}><Text style={styles.allClearTitle}>Tutto in ordine</Text>
+                <Text style={styles.allClearHint}>Nessuna scadenza in attesa</Text></View></View>}
             {dueItems.map(item => <View key={item.id} style={[styles.recurrenceCard, styles.dueCard]}>
+              <Text style={styles.dueEyebrow}>DA CONFERMARE</Text>
               <View style={styles.recurrenceTop}>
                 <Text style={styles.recurrenceName}>{item.description}</Text>
                 <Text style={styles.recurrenceAmount}>{euro(item.amount_cents)}</Text>
               </View>
-              <Text style={styles.muted}>Scadenza {formatDate(item.next_due_date)} · {item.account_name}</Text>
+              <Text style={styles.muted}>Scadenza {formatDate(item.next_due_date)}  ·  {item.account_name}</Text>
               <View style={styles.recurrenceActions}>
                 <Pressable style={styles.manageButton} onPress={() => openRecurrenceDetails(item)} accessibilityRole="button">
                   <Text style={styles.manageText}>Gestisci</Text>
                 </Pressable>
                 <Pressable style={styles.confirmCompact} disabled={busy} onPress={() => confirmDue(item)}>
-                  <Text style={styles.confirmCompactText}>Conferma</Text>
+                  <Text style={styles.confirmCompactText}>Conferma spesa</Text>
                 </Pressable>
               </View>
             </View>)}
-            {recurrences.length === 0 && <Text style={styles.empty}>Aggiungi una spesa ricorrente con “+ Nuova”.</Text>}
-            {otherRecurrences.length > 0 && <Text style={styles.sectionTitle}>Altre ricorrenze</Text>}
+            {recurrences.length === 0 && <Text style={styles.empty}>Aggiungi la prima spesa ricorrente per iniziare.</Text>}
+            {otherRecurrences.length > 0 && <SectionHeading title="Tutte le ricorrenze" />}
             {otherRecurrences.map(item => <View key={item.id} style={styles.recurrenceCard}>
               <View style={styles.recurrenceTop}>
                 <Text style={styles.recurrenceName}>{item.description}</Text>
                 <Text style={styles.recurrenceAmount}>{euro(item.amount_cents)}</Text>
               </View>
-              <Text style={styles.muted}>{frequencyLabel[item.frequency]} · {item.account_name} · {formatDate(item.next_due_date)}</Text>
+              <Text style={styles.muted}>{frequencyLabel[item.frequency]}  ·  {item.account_name}</Text>
+              <Text style={styles.recurrenceNext}>Prossima scadenza  {formatDate(item.next_due_date)}</Text>
               <View style={styles.recurrenceActions}>
                 <View style={[styles.statusPill, !item.active && styles.statusPaused]}>
                   <Text style={[styles.statusText, !item.active && styles.statusPausedText]}>{item.active ? 'Attiva' : 'In pausa'}</Text>
@@ -422,27 +430,77 @@ export default function FinanceApp() {
 
       <View style={styles.tabs}>
         {([['home', 'Home'], ['accounts', 'Conti'], ['recurrences', 'Ricorrenze']] as const).map(([key, label]) =>
-          <Pressable key={key} style={[styles.tab, tab === key && styles.tabActive]} onPress={() => changeTab(key)}>
+          <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
+            style={[styles.tab, tab === key && styles.tabActive]} onPress={() => changeTab(key)}>
+            <Text style={[styles.tabIcon, tab === key && styles.tabIconActive]}>
+              {key === 'home' ? '⌂' : key === 'accounts' ? '▤' : '↻'}
+            </Text>
             <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
           </Pressable>)}
       </View>
     </KeyboardAvoidingView>
 
+    <Modal visible={deleteOpen} animationType="slide" onRequestClose={() => setDeleteOpen(false)}>
+      <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
+        <View style={styles.modalHeader}>
+          <Text style={styles.cardTitle}>Elimina conto</Text>
+          <Pressable onPress={() => setDeleteOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
+        </View>
+        {currentAccount && <>
+          <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent}>
+            <View style={styles.deleteHero}>
+              <Text style={styles.deleteEyebrow}>CONTO DA ELIMINARE</Text>
+              <Text style={styles.deleteHeroTitle}>{currentAccount.name}</Text>
+              <Text style={styles.deleteHeroAmount}>{euro(currentAccount.balance_cents)}</Text>
+            </View>
+            <Text style={styles.deleteExplanation}>{currentAccount.balance_cents === 0
+              ? 'Il saldo è zero. I movimenti già registrati resteranno nello storico.'
+              : 'Per chiudere questo conto, trasferisci prima il saldo o il debito su un altro conto. Lo storico resterà disponibile.'}</Text>
+            {accounts.length > 1 && <SelectField label={currentAccount.balance_cents === 0
+              ? 'Sposta le ricorrenze su (facoltativo)' : 'Trasferisci saldo e ricorrenze su'}
+              options={accountChoices.filter(choice => choice.value !== currentAccount.id)}
+              value={deleteTargetId} onChange={setDeleteTargetId} />}
+            {currentAccount.balance_cents === 0 && deleteTargetId === null &&
+              <Text style={styles.deleteExplanation}>Le ricorrenze collegate saranno messe in pausa.</Text>}
+            {currentAccount.balance_cents !== 0 && accounts.length === 1 &&
+              <View style={styles.deleteWarning}><Text style={styles.deleteWarningText}>Crea prima un altro conto per trasferire il saldo.</Text></View>}
+          </ScrollView>
+          <View style={styles.modalFooter}>
+            <Pressable style={[styles.deleteConfirm, (busy || (currentAccount.balance_cents !== 0 && deleteTargetId === null)) && styles.disabled]}
+              disabled={busy || (currentAccount.balance_cents !== 0 && deleteTargetId === null)}
+              accessibilityRole="button" onPress={() => Alert.alert('Elimina conto', `Eliminare ${currentAccount.name}?`, [
+                { text: 'Annulla', style: 'cancel' },
+                { text: 'Elimina', style: 'destructive', onPress: () => run(
+                  () => closeAccount(db, currentAccount.id, deleteTargetId),
+                  () => { setDeleteOpen(false); setSelectedAccountId(null); },
+                ) },
+              ])}><Text style={styles.deleteConfirmText}>Conferma eliminazione</Text></Pressable>
+            <Pressable style={styles.cancelDelete} onPress={() => setDeleteOpen(false)} accessibilityRole="button">
+              <Text style={styles.cancelDeleteText}>Torna al conto</Text>
+            </Pressable>
+          </View>
+        </>}
+      </SafeAreaView></SafeAreaProvider>
+    </Modal>
+
     <Modal visible={movementOpen} animationType="slide" onRequestClose={() => setMovementOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
         <View style={styles.modalHeader}>
-          <Text style={styles.cardTitle}>{editingMovementId === null ? 'Nuovo movimento' : 'Modifica movimento'}</Text>
+          <Text style={styles.cardTitle}>{editingMovementId === null
+            ? kind === 'expense' ? 'Nuova uscita' : kind === 'income' ? 'Nuova entrata' : 'Nuovo trasferimento'
+            : 'Modifica movimento'}</Text>
           <Pressable onPress={() => setMovementOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
         </View>
         <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
           {editingMovement?.recurrence_id != null
             ? <Text style={styles.formIntro}>Spesa confermata da una ricorrenza. Le modifiche a questo movimento non cambiano le scadenze future.</Text>
-            : <>
+            : editingMovementId !== null && <>
               <Text style={styles.label}>Tipo di movimento</Text>
               <Choices value={kind} onChange={setKind} choices={[
                 { value: 'expense', label: 'Uscita' }, { value: 'income', label: 'Entrata' }, { value: 'transfer', label: 'Trasferimento' },
               ]} />
             </>}
+          {kind === 'transfer' && <Text style={styles.formIntro}>Sposta denaro tra due conti. Non verrà conteggiato come entrata o uscita.</Text>}
           <Field label="Importo (€)" value={amount} onChangeText={setAmount} numeric placeholder="0,00" />
           {kind !== 'transfer' && <DescriptionField value={description} onChange={setDescription} suggestions={descriptions} />}
           {kind !== 'income' && <SelectField label="Conto di origine" options={accountChoices} value={fromId} onChange={id => {
@@ -531,17 +589,19 @@ export default function FinanceApp() {
             </View>
             <Text style={styles.detailSectionTitle}>Gestione</Text>
             <Pressable style={styles.detailAction} onPress={() => editRecurrence(selectedRecurrence)} accessibilityRole="button">
+              <View style={styles.detailActionIcon}><Text style={styles.detailActionSymbol}>✎</Text></View>
               <View style={styles.rowMain}>
                 <Text style={styles.detailActionTitle}>Modifica dettagli</Text>
                 <Text style={styles.detailActionHint}>Importo, conto, frequenza e data</Text>
               </View>
               <Text style={styles.rowChevron}>›</Text>
             </Pressable>
-            <Pressable style={styles.detailAction} disabled={busy}
+            <Pressable style={[styles.detailAction, styles.pauseAction]} disabled={busy}
               onPress={() => run(() => setRecurrenceActive(db, selectedRecurrence.id, !selectedRecurrence.active))}
               accessibilityRole="button">
+              <View style={styles.pauseIcon}><Text style={styles.pauseSymbol}>{selectedRecurrence.active ? 'Ⅱ' : '▶'}</Text></View>
               <View style={styles.rowMain}>
-                <Text style={styles.detailActionTitle}>{selectedRecurrence.active ? 'Metti in pausa' : 'Riprendi ricorrenza'}</Text>
+                <Text style={styles.pauseTitle}>{selectedRecurrence.active ? 'Metti in pausa' : 'Riprendi ricorrenza'}</Text>
                 <Text style={styles.detailActionHint}>{selectedRecurrence.active ? 'Non comparirà tra le spese da confermare' : 'Tornerà tra le spese da confermare alla scadenza'}</Text>
               </View>
               <Text style={styles.rowChevron}>›</Text>
@@ -578,113 +638,156 @@ export default function FinanceApp() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  safe: { flex: 1, backgroundColor: '#f7f9f6' },
-  content: { paddingHorizontal: 18, paddingTop: 20, paddingBottom: 26 },
+  safe: { flex: 1, backgroundColor: '#f6f7f3' },
+  content: { paddingHorizontal: 20, paddingTop: 26, paddingBottom: 44 },
+  eyebrow: { color: '#65796d', fontSize: 11, fontWeight: '800', letterSpacing: 1.8, marginBottom: 9 },
   pageHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  pageSubhead: { color: '#72847a', fontSize: 12, marginBottom: 18 },
-  pageTitle: { color: '#193d33', fontSize: 23, fontWeight: '800', letterSpacing: -0.5, marginBottom: 15 },
+  pageSubhead: { color: '#697a71', fontSize: 14, lineHeight: 20, marginBottom: 20 },
+  pageTitle: { color: '#172e28', fontSize: 32, fontWeight: '800', letterSpacing: -0.9, marginBottom: 7 },
   inlineTitle: { marginBottom: 0 },
-  addAction: { backgroundColor: '#e4f0e9', borderRadius: 9, paddingHorizontal: 12, paddingVertical: 8 },
-  addActionText: { color: '#1e5b4b', fontSize: 12, fontWeight: '700' },
-  sectionTitle: { color: '#203c32', fontSize: 15, fontWeight: '700', marginBottom: 9, marginTop: 17 },
-  sectionHeading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
-  sectionAction: { color: '#1e5b4b', fontSize: 12, fontWeight: '700', padding: 8 },
-  showMore: { alignItems: 'center', paddingVertical: 11 },
-  showMoreText: { color: '#1e5b4b', fontSize: 13, fontWeight: '700' },
-  quickActions: { flexDirection: 'row', backgroundColor: '#fff', borderRadius: 13, borderWidth: 1, borderColor: '#e5ece6', marginBottom: 4, overflow: 'hidden' },
-  quickAction: { flex: 1, paddingVertical: 9, alignItems: 'center', gap: 2, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: '#e5ece6' },
-  quickSymbol: { color: '#1e5b4b', fontSize: 19, fontWeight: '700', lineHeight: 22 },
-  quickLabel: { color: '#27483c', fontSize: 11, fontWeight: '700' },
-  summary: { backgroundColor: '#1e5b4b', borderRadius: 16, padding: 18, marginBottom: 10 },
-  summaryLabel: { color: '#c7ded4', fontSize: 11 },
-  summaryValue: { color: '#fff', fontSize: 27, fontWeight: '800', marginTop: 5 },
-  summaryHint: { color: '#c7ded4', fontSize: 11, marginTop: 4 },
-  stats: { flexDirection: 'row', backgroundColor: '#fff', borderRadius: 13, marginBottom: 10, overflow: 'hidden' },
-  stat: { flex: 1, paddingVertical: 12, paddingHorizontal: 14 },
-  statDivider: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: '#e3eae4' },
-  statLabel: { color: '#687a6e', fontSize: 11, marginBottom: 4 },
-  positive: { color: '#1e5b4b', fontSize: 15, fontWeight: '700' },
-  negative: { color: '#b04d43', fontSize: 15, fontWeight: '700' },
-  dueBanner: { backgroundColor: '#fff7ea', borderRadius: 12, paddingVertical: 11, paddingHorizontal: 14, marginBottom: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  dueCount: { color: '#9b582d', fontSize: 17, fontWeight: '800' },
-  row: { backgroundColor: '#fff', borderRadius: 13, padding: 14, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  movementBadge: { width: 35, height: 35, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  addAction: { backgroundColor: '#195b4c', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, minHeight: 44, justifyContent: 'center' },
+  addActionText: { color: '#fff', fontSize: 14, fontWeight: '800' },
+  sectionTitle: { color: '#172e28', fontSize: 18, fontWeight: '800', letterSpacing: -0.3 },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 12 },
+  sectionAction: { color: '#176451', fontSize: 13, fontWeight: '800', paddingVertical: 5 },
+  showMore: { alignItems: 'center', paddingVertical: 14 },
+  showMoreText: { color: '#176451', fontSize: 14, fontWeight: '800' },
+  quickActions: { flexDirection: 'row', gap: 9, marginBottom: 2 },
+  quickAction: { flex: 1, backgroundColor: '#fff', borderRadius: 18, borderWidth: 1, borderColor: '#e5e9e2', paddingVertical: 15, paddingHorizontal: 4, alignItems: 'center', gap: 9, minHeight: 96 },
+  quickIcon: { width: 35, height: 35, borderRadius: 12, backgroundColor: '#e5f1eb', alignItems: 'center', justifyContent: 'center' },
+  quickSymbol: { color: '#176451', fontSize: 22, fontWeight: '700', lineHeight: 25 },
+  quickLabel: { color: '#25453a', fontSize: 12, fontWeight: '800', textAlign: 'center' },
+  summary: { backgroundColor: '#173e35', borderRadius: 24, padding: 22, marginBottom: 2, minHeight: 161, justifyContent: 'center' },
+  summaryLabel: { color: '#a9cdbd', fontSize: 11, fontWeight: '800', letterSpacing: 1.5 },
+  summaryValue: { color: '#fff', fontSize: 34, fontWeight: '800', letterSpacing: -0.8, marginTop: 10 },
+  summaryFooter: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 15 },
+  summaryHint: { color: '#bad1c5', fontSize: 12, marginTop: 6 },
+  stats: { flexDirection: 'row', gap: 10, marginBottom: 2 },
+  stat: { flex: 1, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e9e2', borderRadius: 18, paddingVertical: 17, paddingHorizontal: 16, minHeight: 88 },
+  statDivider: {},
+  incomeStat: { borderTopWidth: 3, borderTopColor: '#348c6a' },
+  expenseStat: { borderTopWidth: 3, borderTopColor: '#c9816f' },
+  statLabel: { color: '#65786d', fontSize: 12, fontWeight: '700', marginBottom: 8 },
+  positive: { color: '#176451', fontSize: 18, fontWeight: '800' },
+  negative: { color: '#b34c43', fontSize: 18, fontWeight: '800' },
+  dueBanner: { backgroundColor: '#fff4e4', borderWidth: 1, borderColor: '#f1d8b8', borderRadius: 17, paddingVertical: 16, paddingHorizontal: 17, marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  dueTitle: { color: '#633f23', fontSize: 15, fontWeight: '800' },
+  dueHint: { color: '#906c4b', fontSize: 12, marginTop: 4 },
+  dueCount: { color: '#955225', fontSize: 17, fontWeight: '800' },
+  row: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e8ebe6', borderRadius: 17, padding: 15, marginBottom: 9, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 73 },
+  movementBadge: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   incomeBadge: { backgroundColor: '#e4f0e9' },
   expenseBadge: { backgroundColor: '#f9eae7' },
   transferBadge: { backgroundColor: '#e8eef5' },
   movementBadgeText: { color: '#285d80', fontSize: 19, fontWeight: '700' },
   incomeBadgeText: { color: '#1e5b4b' },
   expenseBadgeText: { color: '#b04d43' },
-  accountCard: { backgroundColor: '#fff', borderRadius: 13, padding: 16, marginBottom: 9, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  accountAside: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  accountChevron: { color: '#95a79c', fontSize: 24, lineHeight: 24 },
+  accountsTotal: { backgroundColor: '#e5efe8', borderRadius: 19, paddingHorizontal: 19, paddingVertical: 18, marginBottom: 19 },
+  accountsTotalLabel: { color: '#537264', fontSize: 11, fontWeight: '800', letterSpacing: 1.1 },
+  accountsTotalValue: { color: '#173e35', fontSize: 25, fontWeight: '800', marginTop: 6 },
+  accountCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e6ebe4', borderRadius: 18, padding: 16, marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 78 },
+  accountIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#e2efe8', alignItems: 'center', justifyContent: 'center' },
+  accountIconText: { color: '#176451', fontSize: 18, fontWeight: '800' },
+  accountName: { color: '#1d352c', fontSize: 16, fontWeight: '800' },
+  accountBalance: { color: '#173e35', fontSize: 16, fontWeight: '800' },
+  accountAside: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  accountChevron: { color: '#8ba398', fontSize: 23, lineHeight: 24 },
   rowMain: { flex: 1 },
-  rowTitle: { color: '#203c32', fontSize: 14, fontWeight: '700', flexShrink: 1 },
-  rowAmount: { color: '#1e5b4b', fontSize: 14, fontWeight: '700' },
+  rowTitle: { color: '#20382e', fontSize: 14, fontWeight: '800', flexShrink: 1 },
+  rowAmount: { color: '#176451', fontSize: 14, fontWeight: '800' },
   rowChevron: { color: '#9aa99e', fontSize: 21, lineHeight: 23 },
-  muted: { color: '#76827b', fontSize: 11, marginTop: 4, lineHeight: 16 },
-  empty: { color: '#758078', marginBottom: 8, paddingVertical: 8, fontSize: 13 },
-  emptyCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e1e9e2', borderRadius: 15, padding: 18, marginVertical: 8 },
-  emptyTitle: { color: '#203c32', fontSize: 16, fontWeight: '700' },
-  emptyCopy: { color: '#72847a', fontSize: 13, lineHeight: 19, marginTop: 6, marginBottom: 9 },
+  muted: { color: '#718177', fontSize: 12, marginTop: 5, lineHeight: 17 },
+  empty: { color: '#708076', marginBottom: 8, paddingVertical: 12, fontSize: 13, lineHeight: 19 },
+  emptyCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e1e9e2', borderRadius: 20, padding: 21, marginVertical: 8 },
+  emptyTitle: { color: '#203c32', fontSize: 18, fontWeight: '800' },
+  emptyCopy: { color: '#72847a', fontSize: 13, lineHeight: 20, marginTop: 7, marginBottom: 12 },
   card: { backgroundColor: '#fff', borderRadius: 16, padding: 17, marginTop: 17, marginBottom: 12 },
   cardTitle: { color: '#203c32', fontSize: 17, fontWeight: '700', marginBottom: 12 },
-  deleteCard: { backgroundColor: '#fff4f1', borderRadius: 18, padding: 18, marginTop: 10, marginBottom: 18 },
-  deleteLink: { color: '#b04d43', fontSize: 14, fontWeight: '700', textAlign: 'center', padding: 14, marginTop: 10 },
-  destructiveAction: { paddingVertical: 18, alignItems: 'center', marginTop: 8 },
-  destructiveText: { color: '#b04d43', fontSize: 13, fontWeight: '700' },
-  deleteInfo: { color: '#5d665f', fontSize: 13, lineHeight: 19, marginBottom: 12 },
-  field: { marginBottom: 14 },
-  label: { color: '#40574b', fontSize: 13, fontWeight: '600', marginBottom: 7 },
-  input: { borderWidth: 1, borderColor: '#d5ded6', borderRadius: 11, paddingHorizontal: 13, paddingVertical: 11, color: '#203c32', fontSize: 16, backgroundColor: '#fbfcfa' },
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 15 },
-  choice: { borderWidth: 1, borderColor: '#d6e0d8', borderRadius: 20, paddingHorizontal: 13, paddingVertical: 9 },
-  choiceSelected: { backgroundColor: '#dcece3', borderColor: '#5d9b7d' },
-  choiceText: { color: '#57675c', fontSize: 13, fontWeight: '600' },
-  choiceTextSelected: { color: '#1e5b4b' },
-  button: { backgroundColor: '#1e5b4b', borderRadius: 11, paddingVertical: 11, paddingHorizontal: 13, alignItems: 'center', marginTop: 8 },
-  buttonText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  deleteEntry: { backgroundColor: '#fff6f4', borderWidth: 1.5, borderColor: '#e1a79d', borderRadius: 18, padding: 16, marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 76 },
+  deleteIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: '#f8ddd8', alignItems: 'center', justifyContent: 'center' },
+  deleteIconText: { color: '#ae4338', fontSize: 27, lineHeight: 30, fontWeight: '600' },
+  deleteEntryTitle: { color: '#a83831', fontSize: 15, fontWeight: '800' },
+  deleteEntryHint: { color: '#936a64', fontSize: 12, marginTop: 4 },
+  deleteChevron: { color: '#b96b62', fontSize: 23 },
+  deleteHero: { backgroundColor: '#fff1ed', borderWidth: 1, borderColor: '#edc8c0', borderRadius: 20, padding: 22, marginBottom: 20 },
+  deleteEyebrow: { color: '#a34c40', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  deleteHeroTitle: { color: '#52342f', fontSize: 22, fontWeight: '800', marginTop: 12 },
+  deleteHeroAmount: { color: '#a83831', fontSize: 25, fontWeight: '800', marginTop: 5 },
+  deleteExplanation: { color: '#5f6e64', fontSize: 14, lineHeight: 21, marginBottom: 20 },
+  deleteWarning: { backgroundColor: '#fff4e4', borderRadius: 13, padding: 16 },
+  deleteWarningText: { color: '#7b542c', fontSize: 13, lineHeight: 19 },
+  deleteConfirm: { backgroundColor: '#af443b', borderRadius: 13, minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 15 },
+  deleteConfirmText: { color: '#fff', fontSize: 14, fontWeight: '800', textAlign: 'center' },
+  cancelDelete: { alignItems: 'center', padding: 15, marginTop: 3 },
+  cancelDeleteText: { color: '#476357', fontSize: 14, fontWeight: '800' },
+  destructiveAction: { paddingVertical: 18, alignItems: 'center', marginTop: 8, borderWidth: 1, borderColor: '#e7b6ac', backgroundColor: '#fff4f1', borderRadius: 13 },
+  destructiveText: { color: '#a83831', fontSize: 14, fontWeight: '800' },
+  field: { marginBottom: 19 },
+  label: { color: '#3e5a4b', fontSize: 13, fontWeight: '800', marginBottom: 8 },
+  input: { borderWidth: 1, borderColor: '#d6e0d7', borderRadius: 13, paddingHorizontal: 15, paddingVertical: 13, color: '#203c32', fontSize: 16, backgroundColor: '#fff', minHeight: 50 },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginBottom: 20 },
+  choice: { borderWidth: 1, borderColor: '#d6e0d8', borderRadius: 13, paddingHorizontal: 15, paddingVertical: 11, minHeight: 45, justifyContent: 'center', backgroundColor: '#fff' },
+  choiceSelected: { backgroundColor: '#e1efe6', borderColor: '#348469' },
+  choiceText: { color: '#57675c', fontSize: 13, fontWeight: '700' },
+  choiceTextSelected: { color: '#176451', fontWeight: '800' },
+  button: { backgroundColor: '#195b4c', borderRadius: 13, paddingVertical: 14, paddingHorizontal: 17, alignItems: 'center', justifyContent: 'center', minHeight: 50, marginTop: 8 },
+  buttonText: { color: '#fff', fontSize: 15, fontWeight: '800' },
   secondaryButton: { backgroundColor: '#dcece3' },
   secondaryButtonText: { color: '#1e5b4b' },
   disabled: { opacity: 0.45 },
   hint: { color: '#7a847d', fontSize: 12, marginTop: 9 },
-  back: { color: '#1e5b4b', fontSize: 15, fontWeight: '700', marginBottom: 12 },
-  link: { color: '#1e5b4b', fontSize: 13, fontWeight: '700', padding: 7 },
-  recurrenceCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e6ece6', borderRadius: 13, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 9 },
-  dueCard: { backgroundColor: '#fffbf5', borderColor: '#ead7b9', borderLeftWidth: 3 },
-  recurrenceTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 },
-  recurrenceName: { flex: 1, color: '#203c32', fontSize: 15, fontWeight: '700' },
-  recurrenceAmount: { color: '#1e5b4b', fontSize: 16, fontWeight: '800' },
-  recurrenceActions: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 7 },
-  manageButton: { borderWidth: 1, borderColor: '#c9dcd0', borderRadius: 9, paddingHorizontal: 13, paddingVertical: 7, marginLeft: 'auto' },
-  manageText: { color: '#1e5b4b', fontSize: 12, fontWeight: '700' },
+  backButton: { alignSelf: 'flex-start', marginBottom: 22, minHeight: 36, justifyContent: 'center' },
+  back: { color: '#176451', fontSize: 14, fontWeight: '800' },
+  link: { color: '#176451', fontSize: 14, fontWeight: '800', padding: 8 },
+  allClear: { backgroundColor: '#edf5ee', borderRadius: 17, padding: 17, flexDirection: 'row', alignItems: 'center', gap: 13 },
+  allClearIcon: { color: '#176451', fontSize: 20, fontWeight: '800' },
+  allClearTitle: { color: '#1d533e', fontSize: 15, fontWeight: '800' },
+  allClearHint: { color: '#66816f', fontSize: 12, marginTop: 4 },
+  recurrenceCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e6ece6', borderRadius: 18, padding: 17, marginBottom: 10 },
+  dueCard: { backgroundColor: '#fffaf3', borderColor: '#ebd6b9', borderLeftWidth: 4, paddingLeft: 15 },
+  dueEyebrow: { color: '#9b5b2f', fontSize: 10, fontWeight: '800', letterSpacing: 1.1, marginBottom: 9 },
+  recurrenceTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  recurrenceName: { flex: 1, color: '#203c32', fontSize: 16, fontWeight: '800' },
+  recurrenceAmount: { color: '#176451', fontSize: 17, fontWeight: '800' },
+  recurrenceNext: { color: '#718177', fontSize: 12, marginTop: 6 },
+  recurrenceActions: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 16 },
+  manageButton: { borderWidth: 1, borderColor: '#c9dcd0', borderRadius: 11, paddingHorizontal: 14, paddingVertical: 10, marginLeft: 'auto', minHeight: 42, justifyContent: 'center' },
+  manageText: { color: '#176451', fontSize: 13, fontWeight: '800' },
   statusPill: { backgroundColor: '#e5f1e9', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5, alignSelf: 'flex-start' },
   statusPaused: { backgroundColor: '#eef0ed' },
   statusText: { color: '#1e5b4b', fontSize: 11, fontWeight: '700' },
   statusPausedText: { color: '#6f7a72' },
-  confirmCompact: { backgroundColor: '#1e5b4b', borderRadius: 9, paddingHorizontal: 13, paddingVertical: 8, marginLeft: 'auto' },
-  confirmCompactText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  detailHero: { backgroundColor: '#fff', borderRadius: 16, padding: 20, marginBottom: 14 },
+  confirmCompact: { backgroundColor: '#195b4c', borderRadius: 11, paddingHorizontal: 14, paddingVertical: 10, minHeight: 42, justifyContent: 'center' },
+  confirmCompactText: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  detailHero: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e9e2', borderRadius: 20, padding: 22, marginBottom: 14 },
   detailEyebrow: { color: '#72847a', fontSize: 10, fontWeight: '700', letterSpacing: 1.1 },
   detailTitle: { color: '#203c32', fontSize: 21, fontWeight: '800', marginTop: 9 },
   detailAmount: { color: '#1e5b4b', fontSize: 28, fontWeight: '800', marginTop: 8 },
-  detailGroup: { backgroundColor: '#fff', borderRadius: 14, paddingHorizontal: 15, marginBottom: 18 },
+  detailGroup: { backgroundColor: '#fff', borderRadius: 17, paddingHorizontal: 17, marginBottom: 22 },
   detailLine: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e4ebe5' },
   detailLabel: { color: '#72847a', fontSize: 13 },
   detailValue: { color: '#203c32', fontSize: 13, fontWeight: '700', textAlign: 'right', flexShrink: 1 },
   detailSectionTitle: { color: '#203c32', fontSize: 14, fontWeight: '700', marginBottom: 9 },
-  detailAction: { backgroundColor: '#fff', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  detailAction: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e9e2', borderRadius: 15, paddingHorizontal: 17, paddingVertical: 16, marginBottom: 9, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 69 },
+  detailActionIcon: { width: 37, height: 37, backgroundColor: '#e3efe8', borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  detailActionSymbol: { color: '#176451', fontSize: 20, fontWeight: '700' },
   detailActionTitle: { color: '#203c32', fontSize: 14, fontWeight: '700' },
   detailActionHint: { color: '#76827b', fontSize: 11, marginTop: 4, lineHeight: 16 },
-  tabs: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#dce4dd', backgroundColor: '#fff', paddingHorizontal: 8, paddingTop: 5, paddingBottom: 3, gap: 5 },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 9 },
-  tabActive: { backgroundColor: '#e4f0e9' },
-  tabText: { color: '#718078', fontSize: 12, fontWeight: '600' },
-  tabTextActive: { color: '#1e5b4b', fontWeight: '800' },
-  modalSafe: { flex: 1, backgroundColor: '#f5f6f2' },
-  modalHeader: { padding: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  modalContent: { padding: 18, paddingBottom: 40 },
-  modalFooter: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 14, backgroundColor: '#fff', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#dce4dd' },
-  formIntro: { color: '#72847a', fontSize: 13, lineHeight: 19, marginBottom: 20 },
+  pauseAction: { backgroundColor: '#fffaf1', borderColor: '#eed9b7' },
+  pauseIcon: { width: 37, height: 37, backgroundColor: '#f6e8cd', borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  pauseSymbol: { color: '#986730', fontSize: 17, fontWeight: '800' },
+  pauseTitle: { color: '#865b2e', fontSize: 14, fontWeight: '800' },
+  tabs: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#e1e7df', backgroundColor: '#fff', paddingHorizontal: 10, paddingTop: 6, paddingBottom: 5, gap: 5 },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 5, borderRadius: 13, minHeight: 53, gap: 1 },
+  tabActive: { backgroundColor: '#e8f2eb' },
+  tabIcon: { color: '#839087', fontSize: 21, lineHeight: 23, fontWeight: '700' },
+  tabIconActive: { color: '#176451' },
+  tabText: { color: '#718078', fontSize: 11, fontWeight: '700' },
+  tabTextActive: { color: '#176451', fontWeight: '800' },
+  modalSafe: { flex: 1, backgroundColor: '#f6f7f3' },
+  modalHeader: { paddingHorizontal: 20, paddingVertical: 17, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e8ece6' },
+  modalContent: { padding: 20, paddingBottom: 40 },
+  modalFooter: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#e1e7df' },
+  formIntro: { color: '#687a6f', fontSize: 14, lineHeight: 21, marginBottom: 24 },
   recurrenceAside: { alignItems: 'flex-end' },
 });
