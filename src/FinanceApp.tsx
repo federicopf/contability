@@ -339,15 +339,13 @@ export default function FinanceApp() {
           </>}
 
           {tab === 'accounts' && !currentAccount && <>
-            <Text style={styles.eyebrow}>I TUOI CONTI</Text>
             <View style={styles.pageHeading}>
               <Text style={[styles.pageTitle, styles.inlineTitle]}>Conti</Text>
               <Pressable style={styles.addAction} onPress={() => openAccountForm()} accessibilityRole="button">
                 <Text style={styles.addActionText}>+  Aggiungi</Text>
               </Pressable>
             </View>
-            <Text style={styles.pageSubhead}>{groups.length} {groups.length === 1 ? 'conto' : 'conti'}</Text>
-            <View style={styles.accountsTotal}><Text style={styles.accountsTotalLabel}>TOTALE DISPONIBILE</Text>
+            <View style={styles.accountsTotal}><Text style={styles.accountsTotalLabel}>Saldo complessivo</Text>
               <Text style={styles.accountsTotalValue}>{euro(totalBalance)}</Text></View>
             {groups.length === 0 && <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>Nessun conto</Text>
@@ -357,21 +355,28 @@ export default function FinanceApp() {
             {groups.map(group => {
               const children = accounts.filter(account => account.group_id === group.id);
               const total = children.reduce((sum, account) => sum + account.balance_cents, 0);
-              return <View key={group.id} style={styles.emptyCard}>
-                <SectionHeading title={group.name} action="+ Sottoconto" onPress={() => openAccountForm(group.id)} />
-                <Text style={styles.accountsTotalValue}>{euro(total)}</Text>
-                {children.length === 0 && <Text style={styles.empty}>Nessun sottoconto</Text>}
-                {children.map(account => {
-              const linked = recurrences.filter(item => item.account_id === account.id && item.active).length;
-              return <Pressable key={account.id} style={styles.accountCard} onPress={() => showAccount(account.id)}>
-                <View style={styles.accountIcon}><Text style={styles.accountIconText}>{account.name.trim().charAt(0).toUpperCase()}</Text></View>
-                <View style={styles.rowMain}>
-                  <Text style={styles.accountName}>{account.name}</Text>
-                  <Text style={styles.muted}>{linked === 0 ? 'Nessuna ricorrenza' : linked === 1 ? '1 ricorrenza' : `${linked} ricorrenze`}</Text>
+              return <View key={group.id} style={styles.accountGroup}>
+                <View style={styles.accountGroupHeader}>
+                  <Text style={styles.accountGroupName}>{group.name}</Text>
+                  <Text style={[styles.accountGroupValue, total < 0 && styles.accountDebt]}>{euro(total)}</Text>
                 </View>
-                <View style={styles.accountAside}><Text style={[styles.accountBalance, account.balance_cents < 0 && styles.negative]}>{euro(account.balance_cents)}</Text><Text style={styles.accountChevron}>›</Text></View>
-              </Pressable>;
+                {children.map(account => {
+                  const linked = recurrences.filter(item => item.account_id === account.id && item.active).length;
+                  return <Pressable key={account.id} style={styles.accountCard} accessibilityRole="button"
+                    onPress={() => showAccount(account.id)}>
+                    <View style={styles.rowMain}>
+                      <Text style={styles.accountName}>{account.name}</Text>
+                      {linked > 0 && <Text style={styles.muted}>{linked === 1 ? '1 ricorrenza' : `${linked} ricorrenze`}</Text>}
+                    </View>
+                    {children.length > 1 && <Text style={[styles.accountBalance, account.balance_cents < 0 && styles.accountDebt]}>
+                      {euro(account.balance_cents)}
+                    </Text>}
+                    <Text style={styles.accountChevron}>›</Text>
+                  </Pressable>;
                 })}
+                <Pressable style={styles.accountCard} accessibilityRole="button" onPress={() => openAccountForm(group.id)}>
+                  <Text style={styles.sectionAction}>+ Aggiungi sottoconto</Text>
+                </Pressable>
               </View>;
             })}
           </>}
@@ -776,12 +781,15 @@ const styles = StyleSheet.create({
   movementBadgeText: { color: '#285d80', fontSize: 19, fontWeight: '700' },
   incomeBadgeText: { color: '#1e5b4b' },
   expenseBadgeText: { color: '#b04d43' },
-  accountsTotal: { backgroundColor: '#e5efe8', borderRadius: 19, paddingHorizontal: 19, paddingVertical: 18, marginBottom: 19 },
-  accountsTotalLabel: { color: '#537264', fontSize: 11, fontWeight: '800', letterSpacing: 1.1 },
-  accountsTotalValue: { color: '#173e35', fontSize: 25, fontWeight: '800', marginTop: 6 },
-  accountCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e6ebe4', borderRadius: 18, padding: 16, marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 78 },
-  accountIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#e2efe8', alignItems: 'center', justifyContent: 'center' },
-  accountIconText: { color: '#176451', fontSize: 18, fontWeight: '800' },
+  accountsTotal: { backgroundColor: '#e5efe8', borderRadius: 14, padding: 13, marginTop: 12, marginBottom: 14, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  accountsTotalLabel: { color: '#537264', fontSize: 13, fontWeight: '700' },
+  accountsTotalValue: { color: '#173e35', fontSize: 20, fontWeight: '800' },
+  accountGroup: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e6ebe4', borderRadius: 16, marginBottom: 12, overflow: 'hidden' },
+  accountGroupHeader: { backgroundColor: '#edf4ee', padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  accountGroupName: { flex: 1, color: '#173e35', fontSize: 17, fontWeight: '800' },
+  accountGroupValue: { color: '#173e35', fontSize: 17, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  accountDebt: { color: '#a83831' },
+  accountCard: { paddingHorizontal: 14, paddingVertical: 9, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#e4ebe5', flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 46 },
   accountName: { color: '#1d352c', fontSize: 16, fontWeight: '800' },
   accountBalance: { color: '#173e35', fontSize: 16, fontWeight: '800' },
   accountAside: { flexDirection: 'row', alignItems: 'center', gap: 7 },
