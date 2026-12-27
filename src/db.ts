@@ -363,6 +363,16 @@ export async function deleteObligation(db: SQLiteDatabase, obligationId: number)
   });
 }
 
+export async function wipeAllData(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM obligation_payments');
+    await db.runAsync('DELETE FROM movements');
+    await db.runAsync('DELETE FROM recurrences');
+    await db.runAsync('DELETE FROM obligations');
+    await db.runAsync('DELETE FROM accounts');
+  });
+}
+
 export async function addAccount(db: SQLiteDatabase, name: string, openingCents: number): Promise<void> {
   if (!name.trim()) throw new Error('Inserisci il nome del conto.');
   if (!Number.isSafeInteger(openingCents)) throw new Error('Inserisci un saldo iniziale valido.');

@@ -4,7 +4,7 @@ import {
   addAccount, addMovement, addObligation, addRecurrence, closeAccount, confirmRecurrence,
   deleteMovement, deleteObligation, deleteObligationPayment, initialize, loadAccounts,
   loadMovements, loadObligationPayments, loadObligations, loadRecurrences,
-  payObligation, today, updateMovement, updateObligation, updateRecurrence,
+  payObligation, today, updateMovement, updateObligation, updateRecurrence, wipeAllData,
 } from '../src/db.ts';
 
 function createAdapter() {
@@ -134,6 +134,14 @@ const debt = (await loadObligations(loanDb))[0];
 await payObligation(loanDb, debt.id, 30000, today(), null);
 assert.equal((await loadObligations(loanDb))[0].remaining_cents, 0);
 assert.equal((await loadAccounts(loanDb))[0].balance_cents, 100000);
+await addRecurrence(loanDb, 'Affitto test', 1000, 1, 'monthly', today());
+await addMovement(loanDb, 'expense', 2000, today(), 'Spesa test', 1, null);
+await wipeAllData(loanDb);
+for (const table of ['accounts', 'movements', 'recurrences', 'obligations', 'obligation_payments']) {
+  assert.equal((await loanDb.getFirstAsync(`SELECT COUNT(*) AS count FROM ${table}`)).count, 0);
+}
+await addAccount(loanDb, 'Nuovo inizio', 0);
+assert.equal((await loadAccounts(loanDb))[0].name, 'Nuovo inizio');
 
 await addMovement(editDb, 'transfer', 4000, today(), '', 1, 2);
 movement = (await loadMovements(editDb))[0];
@@ -160,4 +168,4 @@ recurrence = (await loadRecurrences(editDb))[0];
 assert.equal(recurrence.next_due_date, today());
 assert.equal((await loadAccounts(editDb)).find(item => item.name === 'B')?.balance_cents, 5000);
 
-console.log('Verifica SQLite completata: conti, movimenti, ricorrenze, debiti e crediti.');
+console.log('Verifica SQLite completata: conti, movimenti, ricorrenze, debiti, crediti e reset.');

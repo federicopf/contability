@@ -33,6 +33,8 @@ La Home mostra saldo totale, entrate e uscite del mese, ricorrenze da confermare
 
 La scheda Debiti mostra separatamente quanto devi ricevere e quanto devi restituire. Puoi registrare un debito o credito senza collegare un conto (solo promemoria) oppure scegliere un conto per registrare lo scambio di denaro. I rimborsi possono essere parziali e collegati a un conto diverso. Per correggere una voce puoi modificarla o eliminarla; i movimenti collegati si gestiscono da questa scheda.
 
+Dalla Home si apre Impostazioni. Il comando "Cancella tutti i dati" elimina in una sola transazione SQLite conti, movimenti, ricorrenze, debiti, crediti e rimborsi, dopo una conferma esplicita. Il database resta pronto per un nuovo inizio. L'operazione non è reversibile.
+
 Le date si scelgono con il calendario e sono mostrate nel formato DD/MM/YYYY; i conti si selezionano da una lista e le descrizioni già usate sono suggerite durante la digitazione. Le ricorrenze possono essere messe in pausa. Se più scadenze sono arretrate, vengono confermate una alla volta.
 
 Il database SQLite resta sul dispositivo. Disinstallare l'app o cancellarne i dati può eliminare la contabilità. Questa versione non include esportazione o backup.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable,
+  ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
@@ -10,12 +10,12 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   Account, Frequency, Movement, Obligation, Recurrence, addAccount, addMovement, addRecurrence, closeAccount,
   confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadObligations, loadRecurrences, parseCents,
-  setRecurrenceActive, today, updateMovement, updateRecurrence,
+  setRecurrenceActive, today, updateMovement, updateRecurrence, wipeAllData,
 } from './db';
 import { DateField, DescriptionField, SelectField, formatDate } from './components/EntryFields';
 import ObligationsScreen from './ObligationsScreen';
 
-type Tab = 'home' | 'accounts' | 'recurrences' | 'obligations';
+type Tab = 'home' | 'accounts' | 'recurrences' | 'obligations' | 'settings';
 const euro = (cents: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(cents / 100);
 const frequencyLabel: Record<Frequency, string> = { weekly: 'Settimanale', monthly: 'Mensile', yearly: 'Annuale' };
 
@@ -255,6 +255,15 @@ export default function FinanceApp() {
     if (next !== 'accounts') setSelectedAccountId(null);
   };
 
+  useEffect(() => {
+    if (tab !== 'settings') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      changeTab('home');
+      return true;
+    });
+    return () => subscription.remove();
+  }, [tab]);
+
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <StatusBar style="dark" />
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -262,7 +271,12 @@ export default function FinanceApp() {
         {loading ? <ActivityIndicator size="large" color="#1e5b4b" /> : <>
           {tab === 'home' && <>
             <Text style={styles.eyebrow}>CONTABILITY</Text>
-            <Text style={styles.pageTitle}>Il tuo denaro</Text>
+            <View style={styles.pageHeading}>
+              <Text style={[styles.pageTitle, styles.inlineTitle]}>Il tuo denaro</Text>
+              <Pressable style={styles.settingsShortcut} onPress={() => changeTab('settings')} accessibilityRole="button">
+                <Text style={styles.settingsShortcutText}>Impostazioni</Text>
+              </Pressable>
+            </View>
             <Text style={styles.pageSubhead}>Una panoramica chiara dei tuoi conti.</Text>
             <View style={styles.summary}>
               <Text style={styles.summaryLabel}>SALDO COMPLESSIVO</Text>
@@ -440,10 +454,39 @@ export default function FinanceApp() {
             </View>)}
           </>}
           {tab === 'obligations' && <ObligationsScreen accounts={accounts} obligations={obligations} onChanged={refresh} />}
+          {tab === 'settings' && <>
+            <Pressable style={styles.backButton} onPress={() => changeTab('home')} accessibilityRole="button">
+              <Text style={styles.back}>‹  Torna alla Home</Text>
+            </Pressable>
+            <Text style={styles.eyebrow}>PREFERENZE</Text>
+            <Text style={styles.pageTitle}>Impostazioni</Text>
+            <Text style={styles.pageSubhead}>Gestisci i dati salvati su questo dispositivo.</Text>
+            <View style={styles.settingsInfo}>
+              <Text style={styles.settingsInfoTitle}>Dati locali</Text>
+              <Text style={styles.settingsInfoText}>Conti, movimenti, ricorrenze, debiti e crediti sono salvati nel database dell'app su questo telefono.</Text>
+            </View>
+            <SectionHeading title="Riparti da zero" />
+            <View style={styles.settingsDanger}>
+              <Text style={styles.settingsDangerTitle}>Cancella tutti i dati</Text>
+              <Text style={styles.settingsDangerText}>Elimina definitivamente conti, movimenti, ricorrenze, debiti, crediti e relativi rimborsi. L'operazione non può essere annullata.</Text>
+              <Pressable style={[styles.settingsWipeButton, busy && styles.disabled]} disabled={busy}
+                accessibilityRole="button" onPress={() => Alert.alert(
+                  'Cancellare tutti i dati?',
+                  'Tutti i dati di Contability su questo telefono saranno eliminati. Non potrai recuperarli dall’app.',
+                  [
+                    { text: 'Annulla', style: 'cancel' },
+                    { text: 'Cancella tutto', style: 'destructive', onPress: () => run(
+                      () => wipeAllData(db),
+                      () => { setSelectedAccountId(null); changeTab('home'); },
+                    ) },
+                  ],
+                )}><Text style={styles.settingsWipeText}>Cancella tutti i dati</Text></Pressable>
+            </View>
+          </>}
         </>}
       </ScrollView>
 
-      <View style={styles.tabs}>
+      {tab !== 'settings' && <View style={styles.tabs}>
         {([['home', 'Home'], ['accounts', 'Conti'], ['recurrences', 'Ricorrenze'], ['obligations', 'Debiti']] as const).map(([key, label]) =>
           <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
             style={[styles.tab, tab === key && styles.tabActive]} onPress={() => changeTab(key)}>
@@ -452,7 +495,7 @@ export default function FinanceApp() {
             </Text>
             <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
           </Pressable>)}
-      </View>
+      </View>}
     </KeyboardAvoidingView>
 
     <Modal visible={deleteOpen} animationType="slide" onRequestClose={() => setDeleteOpen(false)}>
@@ -657,6 +700,8 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 26, paddingBottom: 44 },
   eyebrow: { color: '#65796d', fontSize: 11, fontWeight: '800', letterSpacing: 1.8, marginBottom: 9 },
   pageHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  settingsShortcut: { borderWidth: 1, borderColor: '#cbded1', backgroundColor: '#eaf3ec', borderRadius: 12, paddingHorizontal: 11, paddingVertical: 9, minHeight: 40, justifyContent: 'center', marginLeft: 8 },
+  settingsShortcutText: { color: '#176451', fontSize: 12, fontWeight: '800' },
   pageSubhead: { color: '#697a71', fontSize: 14, lineHeight: 20, marginBottom: 20 },
   pageTitle: { color: '#172e28', fontSize: 32, fontWeight: '800', letterSpacing: -0.9, marginBottom: 7 },
   inlineTitle: { marginBottom: 0 },
@@ -738,6 +783,14 @@ const styles = StyleSheet.create({
   deleteWarningText: { color: '#7b542c', fontSize: 13, lineHeight: 19 },
   deleteConfirm: { backgroundColor: '#af443b', borderRadius: 13, minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 15 },
   deleteConfirmText: { color: '#fff', fontSize: 14, fontWeight: '800', textAlign: 'center' },
+  settingsInfo: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e9e2', borderRadius: 18, padding: 20 },
+  settingsInfoTitle: { color: '#203c32', fontSize: 16, fontWeight: '800' },
+  settingsInfoText: { color: '#687a6f', fontSize: 13, lineHeight: 20, marginTop: 7 },
+  settingsDanger: { backgroundColor: '#fff6f4', borderWidth: 1.5, borderColor: '#e1a79d', borderRadius: 18, padding: 20 },
+  settingsDangerTitle: { color: '#a83831', fontSize: 17, fontWeight: '800' },
+  settingsDangerText: { color: '#856760', fontSize: 13, lineHeight: 20, marginTop: 8, marginBottom: 17 },
+  settingsWipeButton: { backgroundColor: '#af443b', borderRadius: 12, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
+  settingsWipeText: { color: '#fff', fontSize: 14, fontWeight: '800' },
   cancelDelete: { alignItems: 'center', padding: 15, marginTop: 3 },
   cancelDeleteText: { color: '#476357', fontSize: 14, fontWeight: '800' },
   destructiveAction: { paddingVertical: 18, alignItems: 'center', marginTop: 8, borderWidth: 1, borderColor: '#e7b6ac', backgroundColor: '#fff4f1', borderRadius: 13 },
