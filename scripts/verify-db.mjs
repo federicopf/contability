@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  addAccount, addMovement, addRecurrence, closeAccount, confirmRecurrence, deleteMovement, initialize,
-  loadAccounts, loadMovements, loadRecurrences, today, updateMovement, updateRecurrence,
+  addAccount, addMovement, addObligation, addRecurrence, closeAccount, confirmRecurrence,
+  deleteMovement, deleteObligation, deleteObligationPayment, initialize, loadAccounts,
+  loadMovements, loadObligationPayments, loadObligations, loadRecurrences,
+  payObligation, today, updateMovement, updateObligation, updateRecurrence,
 } from '../src/db.ts';
 
 function createAdapter() {
@@ -61,6 +63,24 @@ assert.equal(columns.some(column => column.name === 'closed_at'), true);
 assert.equal(columns.some(column => column.name === 'opening_debt_cents'), true);
 assert.equal((await loadAccounts(oldDb))[0].balance_cents, 5000);
 
+const migrationDb = createAdapter();
+await migrationDb.execAsync(`
+  CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    opening_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_cents >= 0),
+    opening_debt_cents INTEGER NOT NULL DEFAULT 0, closed_at TEXT, created_at TEXT);
+  CREATE TABLE movements (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL,
+    date TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', from_account_id INTEGER,
+    to_account_id INTEGER, recurrence_id INTEGER, recurrence_due_date TEXT);
+  INSERT INTO accounts (id, name, opening_cents) VALUES (1, 'Vecchio conto', 10000);
+  INSERT INTO movements (kind, amount_cents, date, description, from_account_id)
+    VALUES ('expense', 1000, '2026-12-01', 'Spesa esistente', 1);
+`);
+await initialize(migrationDb);
+assert.equal((await migrationDb.getAllAsync('PRAGMA table_info(movements)'))
+  .some(column => column.name === 'obligation_id'), true);
+assert.equal((await loadAccounts(migrationDb))[0].balance_cents, 9000);
+assert.equal((await loadMovements(migrationDb))[0].obligation_id, null);
+
 const cardDb = createAdapter();
 await initialize(cardDb);
 await addAccount(cardDb, 'Banca', 100000);
@@ -85,6 +105,35 @@ await updateMovement(editDb, movement.id, {
 assert.equal((await loadAccounts(editDb)).find(item => item.name === 'B')?.balance_cents, 2500);
 await deleteMovement(editDb, movement.id);
 assert.equal((await loadAccounts(editDb)).find(item => item.name === 'B')?.balance_cents, 5000);
+
+const loanDb = createAdapter();
+await initialize(loanDb);
+await addAccount(loanDb, 'Banca', 100000);
+await addObligation(loanDb, 'credit', 'Luca', 20000, 'Prestito', today(), null, 1);
+let credit = (await loadObligations(loanDb))[0];
+assert.equal(credit.remaining_cents, 20000);
+assert.equal((await loadAccounts(loanDb))[0].balance_cents, 80000);
+await assert.rejects(() => deleteMovement(loanDb, credit.initial_movement_id), /Debiti e crediti/);
+await payObligation(loanDb, credit.id, 5000, today(), 1);
+credit = (await loadObligations(loanDb))[0];
+assert.deepEqual([credit.paid_cents, credit.remaining_cents], [5000, 15000]);
+assert.equal((await loadAccounts(loanDb))[0].balance_cents, 85000);
+await assert.rejects(() => payObligation(loanDb, credit.id, 20000, today(), 1), /supera/);
+const payment = (await loadObligationPayments(loanDb, credit.id))[0];
+await deleteObligationPayment(loanDb, payment.id);
+assert.equal((await loadAccounts(loanDb))[0].balance_cents, 80000);
+await updateObligation(loanDb, credit.id, 'Luca B.', 25000, 'Prestito corretto', today(), '2027-01-31');
+assert.equal((await loadObligations(loanDb))[0].remaining_cents, 25000);
+assert.equal((await loadAccounts(loanDb))[0].balance_cents, 75000);
+assert.equal((await loadMovements(loanDb))[0].description, 'Prestito a Luca B.');
+await deleteObligation(loanDb, credit.id);
+assert.equal((await loadAccounts(loanDb))[0].balance_cents, 100000);
+assert.equal((await loadObligations(loanDb)).length, 0);
+await addObligation(loanDb, 'debt', 'Marta', 30000, '', today(), null, null);
+const debt = (await loadObligations(loanDb))[0];
+await payObligation(loanDb, debt.id, 30000, today(), null);
+assert.equal((await loadObligations(loanDb))[0].remaining_cents, 0);
+assert.equal((await loadAccounts(loanDb))[0].balance_cents, 100000);
 
 await addMovement(editDb, 'transfer', 4000, today(), '', 1, 2);
 movement = (await loadMovements(editDb))[0];
@@ -111,4 +160,4 @@ recurrence = (await loadRecurrences(editDb))[0];
 assert.equal(recurrence.next_due_date, today());
 assert.equal((await loadAccounts(editDb)).find(item => item.name === 'B')?.balance_cents, 5000);
 
-console.log('Verifica SQLite completata: chiusura conti, correzioni movimenti e ricorrenze.');
+console.log('Verifica SQLite completata: conti, movimenti, ricorrenze, debiti e crediti.');

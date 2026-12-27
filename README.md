@@ -25,10 +25,13 @@ Apri il codice QR con Expo Go sul telefono. Il telefono e il computer devono pot
 - Trasferimenti di denaro tra due conti, con un addebito sul conto di origine e un accredito su quello di destinazione.
 - Spese ricorrenti settimanali, mensili o annuali, ciascuna con importo, descrizione, conto e prossima scadenza.
 - Le spese ricorrenti in scadenza vengono proposte all'utente. Solo la conferma manuale registra la spesa sul conto. Una scadenza confermata non può essere registrata due volte.
+- Debiti e crediti personali con nome della persona, importo, motivo e scadenza facoltativa. Sono previsti rimborsi parziali e saldo residuo. Prestito e rimborsi possono essere collegati a un conto; in quel caso il saldo del conto si aggiorna, mentre il riepilogo delle normali entrate e uscite del mese li esclude.
 
 ## Prima versione
 
 La Home mostra saldo totale, entrate e uscite del mese, ricorrenze da confermare e ultimi movimenti. La scheda Conti elenca i conti: aprendo un conto si vedono saldo, movimenti e ricorrenze collegate. La scheda Ricorrenze mostra tutte le spese periodiche e permette di crearle, modificarle e confermarle. Si può registrare un'entrata, un'uscita o un trasferimento dalla Home o dal dettaglio di un conto. Toccando un movimento si può correggerlo o eliminarlo; i movimenti legati a conti già chiusi restano bloccati per preservare i saldi di chiusura.
+
+La scheda Debiti mostra separatamente quanto devi ricevere e quanto devi restituire. Puoi registrare un debito o credito senza collegare un conto (solo promemoria) oppure scegliere un conto per registrare lo scambio di denaro. I rimborsi possono essere parziali e collegati a un conto diverso. Per correggere una voce puoi modificarla o eliminarla; i movimenti collegati si gestiscono da questa scheda.
 
 Le date si scelgono con il calendario e sono mostrate nel formato DD/MM/YYYY; i conti si selezionano da una lista e le descrizioni già usate sono suggerite durante la digitazione. Le ricorrenze possono essere messe in pausa. Se più scadenze sono arretrate, vengono confermate una alla volta.
 

@@ -8,13 +8,14 @@ import { StatusBar } from 'expo-status-bar';
 import { useSQLiteContext } from 'expo-sqlite';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  Account, Frequency, Movement, Recurrence, addAccount, addMovement, addRecurrence, closeAccount,
-  confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadRecurrences, parseCents,
+  Account, Frequency, Movement, Obligation, Recurrence, addAccount, addMovement, addRecurrence, closeAccount,
+  confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadObligations, loadRecurrences, parseCents,
   setRecurrenceActive, today, updateMovement, updateRecurrence,
 } from './db';
 import { DateField, DescriptionField, SelectField, formatDate } from './components/EntryFields';
+import ObligationsScreen from './ObligationsScreen';
 
-type Tab = 'home' | 'accounts' | 'recurrences';
+type Tab = 'home' | 'accounts' | 'recurrences' | 'obligations';
 const euro = (cents: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(cents / 100);
 const frequencyLabel: Record<Frequency, string> = { weekly: 'Settimanale', monthly: 'Mensile', yearly: 'Annuale' };
 
@@ -105,16 +106,18 @@ export default function FinanceApp() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [recurrences, setRecurrences] = useState<Recurrence[]>([]);
+  const [obligations, setObligations] = useState<Obligation[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [nextAccounts, nextMovements, nextRecurrences] = await Promise.all([
-      loadAccounts(db), loadMovements(db), loadRecurrences(db),
+    const [nextAccounts, nextMovements, nextRecurrences, nextObligations] = await Promise.all([
+      loadAccounts(db), loadMovements(db), loadRecurrences(db), loadObligations(db),
     ]);
     setAccounts(nextAccounts);
     setMovements(nextMovements);
     setRecurrences(nextRecurrences);
+    setObligations(nextObligations);
     setLoading(false);
   }, [db]);
 
@@ -213,6 +216,7 @@ export default function FinanceApp() {
   const accountChoices = accounts.map(account => ({ value: account.id, label: account.name }));
   const activeAccountIds = new Set(accounts.map(account => account.id));
   const canEditMovement = (item: Movement) =>
+    item.obligation_id === null &&
     (item.from_account_id === null || activeAccountIds.has(item.from_account_id)) &&
     (item.to_account_id === null || activeAccountIds.has(item.to_account_id));
   const editingMovement = movements.find(item => item.id === editingMovementId);
@@ -228,11 +232,13 @@ export default function FinanceApp() {
   const dueIds = new Set(dueItems.map(item => item.id));
   const otherRecurrences = recurrences.filter(item => !dueIds.has(item.id));
   const month = today().slice(0, 7);
-  const monthlyIncome = movements.filter(item => item.kind === 'income' && item.date.startsWith(month))
+  const monthlyIncome = movements.filter(item => item.kind === 'income' && item.obligation_id === null && item.date.startsWith(month))
     .reduce((sum, item) => sum + item.amount_cents, 0);
-  const monthlyExpenses = movements.filter(item => item.kind === 'expense' && item.date.startsWith(month))
+  const monthlyExpenses = movements.filter(item => item.kind === 'expense' && item.obligation_id === null && item.date.startsWith(month))
     .reduce((sum, item) => sum + item.amount_cents, 0);
   const totalBalance = accounts.reduce((sum, account) => sum + account.balance_cents, 0);
+  const openCredits = obligations.filter(item => item.kind === 'credit').reduce((sum, item) => sum + item.remaining_cents, 0);
+  const openDebts = obligations.filter(item => item.kind === 'debt').reduce((sum, item) => sum + item.remaining_cents, 0);
   const monthLabel = new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(new Date());
 
   const showAccount = (id: number) => {
@@ -290,6 +296,14 @@ export default function FinanceApp() {
               <Text style={styles.emptyCopy}>Aggiungi un conto per registrare entrate, uscite e trasferimenti.</Text>
               <Button label="Crea un conto" onPress={() => setAccountOpen(true)} />
             </View>}
+            <SectionHeading title="Debiti e crediti" action="Apri ›" onPress={() => changeTab('obligations')} />
+            <Pressable style={styles.obligationsPreview} onPress={() => changeTab('obligations')} accessibilityRole="button">
+              <View style={styles.obligationsPreviewCell}><Text style={styles.obligationsPreviewLabel}>DA RICEVERE</Text>
+                <Text style={styles.obligationsPreviewCredit}>{euro(openCredits)}</Text></View>
+              <View style={styles.obligationsPreviewCell}><Text style={styles.obligationsPreviewLabel}>DA RESTITUIRE</Text>
+                <Text style={styles.obligationsPreviewDebt}>{euro(openDebts)}</Text></View>
+              <Text style={styles.rowChevron}>›</Text>
+            </Pressable>
             <SectionHeading title="Ultimi movimenti" action="Vedi conti ›" onPress={() => changeTab('accounts')} />
             {movements.length === 0 && <Text style={styles.empty}>Nessun movimento registrato.</Text>}
             {movements.slice(0, 5).map(item => <MovementRow key={item.id} item={item}
@@ -425,15 +439,16 @@ export default function FinanceApp() {
               </View>
             </View>)}
           </>}
+          {tab === 'obligations' && <ObligationsScreen accounts={accounts} obligations={obligations} onChanged={refresh} />}
         </>}
       </ScrollView>
 
       <View style={styles.tabs}>
-        {([['home', 'Home'], ['accounts', 'Conti'], ['recurrences', 'Ricorrenze']] as const).map(([key, label]) =>
+        {([['home', 'Home'], ['accounts', 'Conti'], ['recurrences', 'Ricorrenze'], ['obligations', 'Debiti']] as const).map(([key, label]) =>
           <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
             style={[styles.tab, tab === key && styles.tabActive]} onPress={() => changeTab(key)}>
             <Text style={[styles.tabIcon, tab === key && styles.tabIconActive]}>
-              {key === 'home' ? '⌂' : key === 'accounts' ? '▤' : '↻'}
+              {key === 'home' ? '⌂' : key === 'accounts' ? '▤' : key === 'recurrences' ? '↻' : '⇄'}
             </Text>
             <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
           </Pressable>)}
@@ -674,6 +689,11 @@ const styles = StyleSheet.create({
   dueTitle: { color: '#633f23', fontSize: 15, fontWeight: '800' },
   dueHint: { color: '#906c4b', fontSize: 12, marginTop: 4 },
   dueCount: { color: '#955225', fontSize: 17, fontWeight: '800' },
+  obligationsPreview: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e9e2', borderRadius: 18, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  obligationsPreviewCell: { flex: 1 },
+  obligationsPreviewLabel: { color: '#6f8175', fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
+  obligationsPreviewCredit: { color: '#176451', fontSize: 17, fontWeight: '800', marginTop: 6 },
+  obligationsPreviewDebt: { color: '#b04e3e', fontSize: 17, fontWeight: '800', marginTop: 6 },
   row: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e8ebe6', borderRadius: 17, padding: 15, marginBottom: 9, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 73 },
   movementBadge: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   incomeBadge: { backgroundColor: '#e4f0e9' },

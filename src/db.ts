@@ -13,6 +13,30 @@ export type Movement = {
   to_name: string | null;
   recurrence_id: number | null;
   recurrence_due_date: string | null;
+  obligation_id: number | null;
+};
+export type ObligationKind = 'credit' | 'debt';
+export type Obligation = {
+  id: number;
+  kind: ObligationKind;
+  person: string;
+  amount_cents: number;
+  paid_cents: number;
+  remaining_cents: number;
+  description: string;
+  date: string;
+  due_date: string | null;
+  initial_movement_id: number | null;
+  initial_account_name: string | null;
+};
+export type ObligationPayment = {
+  id: number;
+  obligation_id: number;
+  amount_cents: number;
+  date: string;
+  account_id: number | null;
+  account_name: string | null;
+  movement_id: number | null;
 };
 export type Frequency = 'weekly' | 'monthly' | 'yearly';
 export type Recurrence = {
@@ -89,6 +113,16 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
       anchor_month INTEGER NOT NULL,
       active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))
     );
+    CREATE TABLE IF NOT EXISTS obligations (
+      id INTEGER PRIMARY KEY NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('credit', 'debt')),
+      person TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      description TEXT NOT NULL DEFAULT '',
+      date TEXT NOT NULL,
+      due_date TEXT,
+      initial_movement_id INTEGER
+    );
     CREATE TABLE IF NOT EXISTS movements (
       id INTEGER PRIMARY KEY NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('income', 'expense', 'transfer')),
@@ -99,6 +133,7 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
       to_account_id INTEGER REFERENCES accounts(id),
       recurrence_id INTEGER REFERENCES recurrences(id),
       recurrence_due_date TEXT,
+      obligation_id INTEGER REFERENCES obligations(id),
       CHECK (
         (kind = 'income' AND from_account_id IS NULL AND to_account_id IS NOT NULL) OR
         (kind = 'expense' AND from_account_id IS NOT NULL AND to_account_id IS NULL) OR
@@ -108,6 +143,14 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
     CREATE UNIQUE INDEX IF NOT EXISTS unique_recurrence_occurrence
       ON movements(recurrence_id, recurrence_due_date)
       WHERE recurrence_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS obligation_payments (
+      id INTEGER PRIMARY KEY NOT NULL,
+      obligation_id INTEGER NOT NULL REFERENCES obligations(id),
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      date TEXT NOT NULL,
+      account_id INTEGER REFERENCES accounts(id),
+      movement_id INTEGER REFERENCES movements(id)
+    );
   `);
   const accountColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(accounts)');
   if (!accountColumns.some(column => column.name === 'closed_at')) {
@@ -115,6 +158,10 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
   }
   if (!accountColumns.some(column => column.name === 'opening_debt_cents')) {
     await db.execAsync('ALTER TABLE accounts ADD COLUMN opening_debt_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_debt_cents >= 0)');
+  }
+  const movementColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(movements)');
+  if (!movementColumns.some(column => column.name === 'obligation_id')) {
+    await db.execAsync('ALTER TABLE movements ADD COLUMN obligation_id INTEGER REFERENCES obligations(id)');
   }
 }
 
@@ -132,7 +179,7 @@ export async function loadAccounts(db: SQLiteDatabase): Promise<Account[]> {
 export async function loadMovements(db: SQLiteDatabase): Promise<Movement[]> {
   return db.getAllAsync<Movement>(`
     SELECT m.id, m.kind, m.amount_cents, m.date, m.description, m.from_account_id, m.to_account_id,
-      m.recurrence_id, m.recurrence_due_date,
+      m.recurrence_id, m.recurrence_due_date, m.obligation_id,
       source.name AS from_name, destination.name AS to_name
     FROM movements m
     LEFT JOIN accounts source ON source.id = m.from_account_id
@@ -148,6 +195,172 @@ export async function loadRecurrences(db: SQLiteDatabase): Promise<Recurrence[]>
     WHERE a.closed_at IS NULL
     ORDER BY r.active DESC, r.next_due_date, r.id
   `);
+}
+
+export async function loadObligations(db: SQLiteDatabase): Promise<Obligation[]> {
+  return db.getAllAsync<Obligation>(`
+    SELECT o.*, a.name AS initial_account_name, COALESCE(SUM(p.amount_cents), 0) AS paid_cents,
+      o.amount_cents - COALESCE(SUM(p.amount_cents), 0) AS remaining_cents
+    FROM obligations o LEFT JOIN obligation_payments p ON p.obligation_id = o.id
+    LEFT JOIN movements initial_movement ON initial_movement.id = o.initial_movement_id
+    LEFT JOIN accounts a ON a.id = COALESCE(initial_movement.from_account_id, initial_movement.to_account_id)
+    GROUP BY o.id
+    ORDER BY (o.amount_cents - COALESCE(SUM(p.amount_cents), 0) > 0) DESC,
+      o.due_date IS NULL, o.due_date, o.id DESC
+  `);
+}
+
+export async function loadObligationPayments(db: SQLiteDatabase, obligationId: number): Promise<ObligationPayment[]> {
+  return db.getAllAsync<ObligationPayment>(`
+    SELECT p.*, a.name AS account_name FROM obligation_payments p
+    LEFT JOIN accounts a ON a.id = p.account_id
+    WHERE p.obligation_id = ? ORDER BY p.date DESC, p.id DESC
+  `, obligationId);
+}
+
+async function requireActiveAccount(db: SQLiteDatabase, accountId: number): Promise<void> {
+  const account = await db.getFirstAsync<{ id: number }>(
+    'SELECT id FROM accounts WHERE id = ? AND closed_at IS NULL', accountId,
+  );
+  if (!account) throw new Error('Scegli un conto attivo.');
+}
+
+export async function addObligation(
+  db: SQLiteDatabase, kind: ObligationKind, person: string, amountCents: number,
+  description: string, date: string, dueDate: string | null, accountId: number | null,
+): Promise<void> {
+  validDate(date);
+  if (dueDate) validDate(dueDate);
+  if (kind !== 'credit' && kind !== 'debt') throw new Error('Scegli debito o credito.');
+  if (!person.trim()) throw new Error('Inserisci il nome della persona.');
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) throw new Error('Inserisci un importo valido.');
+  await db.withTransactionAsync(async () => {
+    if (accountId !== null) await requireActiveAccount(db, accountId);
+    await db.runAsync(
+      'INSERT INTO obligations (kind, person, amount_cents, description, date, due_date) VALUES (?, ?, ?, ?, ?, ?)',
+      kind, person.trim(), amountCents, description.trim(), date, dueDate,
+    );
+    const inserted = await db.getFirstAsync<{ id: number }>('SELECT last_insert_rowid() AS id');
+    const obligationId = inserted!.id;
+    if (accountId !== null) {
+      await db.runAsync(
+        `INSERT INTO movements (kind, amount_cents, date, description, from_account_id, to_account_id, obligation_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        kind === 'credit' ? 'expense' : 'income', amountCents, date,
+        kind === 'credit' ? `Prestito a ${person.trim()}` : `Prestito da ${person.trim()}`,
+        kind === 'credit' ? accountId : null, kind === 'debt' ? accountId : null, obligationId,
+      );
+      const insertedMovement = await db.getFirstAsync<{ id: number }>('SELECT last_insert_rowid() AS id');
+      await db.runAsync('UPDATE obligations SET initial_movement_id = ? WHERE id = ?', insertedMovement!.id, obligationId);
+    }
+  });
+}
+
+export async function payObligation(
+  db: SQLiteDatabase, obligationId: number, amountCents: number, date: string, accountId: number | null,
+): Promise<void> {
+  validDate(date);
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) throw new Error('Inserisci un importo valido.');
+  await db.withTransactionAsync(async () => {
+    const obligation = (await loadObligations(db)).find(item => item.id === obligationId);
+    if (!obligation) throw new Error('Debito o credito non disponibile.');
+    if (amountCents > obligation.remaining_cents) throw new Error('L’importo supera il saldo ancora aperto.');
+    if (accountId !== null) await requireActiveAccount(db, accountId);
+    let movementId: number | null = null;
+    if (accountId !== null) {
+      await db.runAsync(
+        `INSERT INTO movements (kind, amount_cents, date, description, from_account_id, to_account_id, obligation_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        obligation.kind === 'credit' ? 'income' : 'expense', amountCents, date,
+        obligation.kind === 'credit' ? `Rimborso da ${obligation.person}` : `Rimborso a ${obligation.person}`,
+        obligation.kind === 'debt' ? accountId : null,
+        obligation.kind === 'credit' ? accountId : null, obligationId,
+      );
+      movementId = (await db.getFirstAsync<{ id: number }>('SELECT last_insert_rowid() AS id'))!.id;
+    }
+    await db.runAsync(
+      'INSERT INTO obligation_payments (obligation_id, amount_cents, date, account_id, movement_id) VALUES (?, ?, ?, ?, ?)',
+      obligationId, amountCents, date, accountId, movementId,
+    );
+  });
+}
+
+export async function updateObligation(
+  db: SQLiteDatabase, obligationId: number, person: string, amountCents: number,
+  description: string, date: string, dueDate: string | null,
+): Promise<void> {
+  validDate(date);
+  if (dueDate) validDate(dueDate);
+  if (!person.trim()) throw new Error('Inserisci il nome della persona.');
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) throw new Error('Inserisci un importo valido.');
+  await db.withTransactionAsync(async () => {
+    const obligation = (await loadObligations(db)).find(item => item.id === obligationId);
+    if (!obligation) throw new Error('Debito o credito non disponibile.');
+    if (amountCents < obligation.paid_cents) throw new Error('L’importo totale non può essere inferiore ai rimborsi già registrati.');
+    const closedMovement = await db.getFirstAsync<{ id: number }>(`
+      SELECT m.id FROM movements m
+      LEFT JOIN accounts source ON source.id = m.from_account_id
+      LEFT JOIN accounts destination ON destination.id = m.to_account_id
+      WHERE m.obligation_id = ? AND (source.closed_at IS NOT NULL OR destination.closed_at IS NOT NULL)
+      LIMIT 1
+    `, obligationId);
+    if (closedMovement) throw new Error('Non puoi modificare una voce collegata a un conto chiuso.');
+    if (obligation.initial_movement_id !== null) {
+      const initial = await db.getFirstAsync<{ account_id: number }>(`
+        SELECT COALESCE(from_account_id, to_account_id) AS account_id
+        FROM movements WHERE id = ?
+      `, obligation.initial_movement_id);
+      if (!initial) throw new Error('Movimento iniziale non disponibile.');
+      await requireActiveAccount(db, initial.account_id);
+      await db.runAsync(
+        'UPDATE movements SET amount_cents = ?, date = ?, description = ? WHERE id = ?',
+        amountCents, date,
+        obligation.kind === 'credit' ? `Prestito a ${person.trim()}` : `Prestito da ${person.trim()}`,
+        obligation.initial_movement_id,
+      );
+    }
+    await db.runAsync(
+      'UPDATE obligations SET person = ?, amount_cents = ?, description = ?, date = ?, due_date = ? WHERE id = ?',
+      person.trim(), amountCents, description.trim(), date, dueDate, obligationId,
+    );
+    await db.runAsync(
+      `UPDATE movements SET description = CASE WHEN id = ? THEN ? ELSE ? END WHERE obligation_id = ?`,
+      obligation.initial_movement_id,
+      obligation.kind === 'credit' ? `Prestito a ${person.trim()}` : `Prestito da ${person.trim()}`,
+      obligation.kind === 'credit' ? `Rimborso da ${person.trim()}` : `Rimborso a ${person.trim()}`,
+      obligationId,
+    );
+  });
+}
+
+export async function deleteObligationPayment(db: SQLiteDatabase, paymentId: number): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const payment = await db.getFirstAsync<ObligationPayment>(
+      'SELECT * FROM obligation_payments WHERE id = ?', paymentId,
+    );
+    if (!payment) throw new Error('Rimborso non disponibile.');
+    if (payment.account_id !== null) await requireActiveAccount(db, payment.account_id);
+    await db.runAsync('DELETE FROM obligation_payments WHERE id = ?', paymentId);
+    if (payment.movement_id !== null) await db.runAsync('DELETE FROM movements WHERE id = ?', payment.movement_id);
+  });
+}
+
+export async function deleteObligation(db: SQLiteDatabase, obligationId: number): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const obligation = await db.getFirstAsync<{ id: number }>('SELECT id FROM obligations WHERE id = ?', obligationId);
+    if (!obligation) throw new Error('Debito o credito non disponibile.');
+    const closedMovement = await db.getFirstAsync<{ id: number }>(`
+      SELECT m.id FROM movements m
+      LEFT JOIN accounts source ON source.id = m.from_account_id
+      LEFT JOIN accounts destination ON destination.id = m.to_account_id
+      WHERE m.obligation_id = ? AND (source.closed_at IS NOT NULL OR destination.closed_at IS NOT NULL)
+      LIMIT 1
+    `, obligationId);
+    if (closedMovement) throw new Error('Non puoi eliminare una voce collegata a un conto chiuso.');
+    await db.runAsync('DELETE FROM obligation_payments WHERE obligation_id = ?', obligationId);
+    await db.runAsync('DELETE FROM movements WHERE obligation_id = ?', obligationId);
+    await db.runAsync('DELETE FROM obligations WHERE id = ?', obligationId);
+  });
 }
 
 export async function addAccount(db: SQLiteDatabase, name: string, openingCents: number): Promise<void> {
@@ -222,6 +435,9 @@ async function requireEditableMovement(db: SQLiteDatabase, id: number): Promise<
      WHERE m.id = ?`, id,
   ) as (Movement & { from_closed_at: string | null; to_closed_at: string | null }) | null;
   if (!item) throw new Error('Movimento non disponibile.');
+  if (item.obligation_id !== null) {
+    throw new Error('Gestisci questo movimento dalla sezione Debiti e crediti.');
+  }
   if (item.from_closed_at || item.to_closed_at) {
     throw new Error('I movimenti collegati a un conto chiuso non possono essere modificati.');
   }
