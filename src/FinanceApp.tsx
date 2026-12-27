@@ -14,6 +14,7 @@ import {
 } from './db';
 import { DateField, DescriptionField, SelectField, formatDate } from './components/EntryFields';
 import ObligationsScreen from './ObligationsScreen';
+import { importInitialData } from './initialImport';
 
 type Tab = 'home' | 'accounts' | 'recurrences' | 'obligations' | 'settings';
 const euro = (cents: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(cents / 100);
@@ -150,6 +151,8 @@ export default function FinanceApp() {
   const [movementOpen, setMovementOpen] = useState(false);
   const [editingMovementId, setEditingMovementId] = useState<number | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
   const [showAllAccountMovements, setShowAllAccountMovements] = useState(false);
   const [recurrenceOpen, setRecurrenceOpen] = useState(false);
   const [recurrenceMode, setRecurrenceMode] = useState<'form' | 'details'>('form');
@@ -479,6 +482,18 @@ export default function FinanceApp() {
               <Text style={styles.back}>‹  Torna alla Home</Text>
             </Pressable>
             <Text style={styles.pageTitle}>Impostazioni</Text>
+            {groups.length === 0 && accounts.length === 0 && obligations.length === 0 && <>
+              {importOpen ? <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>Importa dati iniziali</Text>
+                <TextInput style={[styles.input, { minHeight: 140, textAlignVertical: 'top' }]}
+                  multiline autoCorrect={false} autoCapitalize="none" accessibilityLabel="Dati da importare"
+                  placeholder="Incolla qui il blocco dei dati" value={importText} onChangeText={setImportText} />
+                <Button label="Importa" disabled={busy || !importText.trim()} onPress={() => run(
+                  () => importInitialData(db, importText),
+                  () => { setImportText(''); setImportOpen(false); changeTab('home'); },
+                )} />
+              </View> : <Button label="Importa dati iniziali" onPress={() => setImportOpen(true)} />}
+            </>}
             <View style={styles.settingsDanger}>
               <Text style={styles.settingsDangerTitle}>Riparti da zero</Text>
               <Text style={styles.settingsDangerText}>Elimina conti, movimenti, ricorrenze, debiti e crediti. Non si può annullare.</Text>
