@@ -4,7 +4,7 @@ import {
   addAccount, addMovement, addObligation, addRecurrence, closeAccount, confirmRecurrence,
   deleteMovement, deleteObligation, deleteObligationPayment, initialize, loadAccounts,
   loadMovements, loadObligationPayments, loadObligations, loadRecurrences,
-  payObligation, today, updateMovement, updateObligation, updateRecurrence, wipeAllData,
+  parseSignedCents, payObligation, today, updateMovement, updateObligation, updateRecurrence, wipeAllData,
 } from '../src/db.ts';
 
 function createAdapter() {
@@ -28,6 +28,10 @@ function createAdapter() {
 }
 
 const db = createAdapter();
+assert.equal(parseSignedCents('-125,50'), -12550);
+assert.equal(parseSignedCents('0'), 0);
+assert.equal(parseSignedCents('42,70'), 4270);
+assert.throws(() => parseSignedCents('--10'), /valido/);
 await initialize(db);
 await addAccount(db, 'Conto A', 10000);
 await addAccount(db, 'Conto B', 2000);

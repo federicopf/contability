@@ -63,6 +63,13 @@ export function parseCents(value: string, allowZero = false): number {
   return cents;
 }
 
+export function parseSignedCents(value: string): number {
+  const normalized = value.trim().replace('−', '-');
+  const negative = normalized.startsWith('-');
+  const cents = parseCents(negative ? normalized.slice(1) : normalized, true);
+  return negative ? -cents : cents;
+}
+
 export function validDate(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Data non valida.');
   const [year, month, day] = value.split('-').map(Number);

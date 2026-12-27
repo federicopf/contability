@@ -9,7 +9,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   Account, Frequency, Movement, Obligation, Recurrence, addAccount, addMovement, addRecurrence, closeAccount,
-  confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadObligations, loadRecurrences, parseCents,
+  confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadObligations, loadRecurrences, parseCents, parseSignedCents,
   setRecurrenceActive, today, updateMovement, updateRecurrence, wipeAllData,
 } from './db';
 import { DateField, DescriptionField, SelectField, formatDate } from './components/EntryFields';
@@ -47,13 +47,13 @@ function SectionHeading({ title, action, onPress }: { title: string; action?: st
   </View>;
 }
 
-function Field({ label, value, onChangeText, numeric = false, placeholder }: {
-  label: string; value: string; onChangeText: (value: string) => void; numeric?: boolean; placeholder?: string;
+function Field({ label, value, onChangeText, numeric = false, signed = false, placeholder }: {
+  label: string; value: string; onChangeText: (value: string) => void; numeric?: boolean; signed?: boolean; placeholder?: string;
 }) {
   return <View style={styles.field}>
     <Text style={styles.label}>{label}</Text>
     <TextInput value={value} onChangeText={onChangeText} placeholder={placeholder}
-      keyboardType={numeric ? 'decimal-pad' : 'default'} style={styles.input}
+      keyboardType={signed ? 'numeric' : numeric ? 'decimal-pad' : 'default'} style={styles.input}
       placeholderTextColor="#8b939f" />
   </View>;
 }
@@ -132,8 +132,7 @@ export default function FinanceApp() {
   };
 
   const [accountName, setAccountName] = useState('');
-  const [opening, setOpening] = useState('0');
-  const [openingSign, setOpeningSign] = useState<'positive' | 'negative'>('positive');
+  const [opening, setOpening] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
   const [movementOpen, setMovementOpen] = useState(false);
@@ -515,8 +514,6 @@ export default function FinanceApp() {
               <Text style={styles.deleteExplanation}>Le ricorrenze collegate saranno messe in pausa.</Text>}
             {currentAccount.balance_cents !== 0 && accounts.length === 1 &&
               <View style={styles.deleteWarning}><Text style={styles.deleteWarningText}>Crea prima un altro conto per trasferire il saldo.</Text></View>}
-          </ScrollView>
-          <View style={styles.modalFooter}>
             <Pressable style={[styles.deleteConfirm, (busy || (currentAccount.balance_cents !== 0 && deleteTargetId === null)) && styles.disabled]}
               disabled={busy || (currentAccount.balance_cents !== 0 && deleteTargetId === null)}
               accessibilityRole="button" onPress={() => Alert.alert('Elimina conto', `Eliminare ${currentAccount.name}?`, [
@@ -529,7 +526,7 @@ export default function FinanceApp() {
             <Pressable style={styles.cancelDelete} onPress={() => setDeleteOpen(false)} accessibilityRole="button">
               <Text style={styles.cancelDeleteText}>Torna al conto</Text>
             </Pressable>
-          </View>
+          </ScrollView>
         </>}
       </SafeAreaView></SafeAreaProvider>
     </Modal>
@@ -562,6 +559,21 @@ export default function FinanceApp() {
             options={kind === 'transfer' ? accountChoices.filter(choice => choice.value !== fromId) : accountChoices}
             value={toId} onChange={setToId} />}
           <DateField label="Data" value={date} onChange={setDate} />
+          <Button label={editingMovementId === null ? 'Salva movimento' : 'Salva modifiche'}
+            disabled={busy || accounts.length === 0} onPress={() => run(async () => {
+              if (kind !== 'income' && fromId === null) throw new Error('Scegli il conto di origine.');
+              if (kind !== 'expense' && toId === null) throw new Error('Scegli il conto di destinazione.');
+              const fromAccountId = kind === 'income' ? null : fromId;
+              const toAccountId = kind === 'expense' ? null : toId;
+              if (editingMovementId === null) {
+                await addMovement(db, kind, parseCents(amount), date, description, fromAccountId, toAccountId);
+              } else {
+                await updateMovement(db, editingMovementId, {
+                  kind, amount_cents: parseCents(amount), date, description,
+                  from_account_id: fromAccountId, to_account_id: toAccountId,
+                });
+              }
+            }, () => setMovementOpen(false))} />
           {editingMovementId !== null && <Pressable style={styles.destructiveAction} onPress={() => {
             const id = editingMovementId;
             Alert.alert('Elimina movimento', editingMovement?.recurrence_id != null
@@ -572,21 +584,6 @@ export default function FinanceApp() {
             ]);
           }}><Text style={styles.destructiveText}>Elimina movimento</Text></Pressable>}
         </ScrollView>
-        <View style={styles.modalFooter}><Button label={editingMovementId === null ? 'Salva movimento' : 'Salva modifiche'}
-          disabled={busy || accounts.length === 0} onPress={() => run(async () => {
-            if (kind !== 'income' && fromId === null) throw new Error('Scegli il conto di origine.');
-            if (kind !== 'expense' && toId === null) throw new Error('Scegli il conto di destinazione.');
-            const fromAccountId = kind === 'income' ? null : fromId;
-            const toAccountId = kind === 'expense' ? null : toId;
-            if (editingMovementId === null) {
-              await addMovement(db, kind, parseCents(amount), date, description, fromAccountId, toAccountId);
-            } else {
-              await updateMovement(db, editingMovementId, {
-                kind, amount_cents: parseCents(amount), date, description,
-                from_account_id: fromAccountId, to_account_id: toAccountId,
-              });
-            }
-          }, () => setMovementOpen(false))} /></View>
       </SafeAreaView></SafeAreaProvider>
     </Modal>
     <Modal visible={accountOpen} animationType="slide" onRequestClose={() => setAccountOpen(false)}>
@@ -596,17 +593,14 @@ export default function FinanceApp() {
           <Pressable onPress={() => setAccountOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
         </View>
         <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-          <Text style={styles.formIntro}>Dai un nome al conto e inserisci il saldo da cui vuoi partire. Per una carta con debito già esistente, scegli “Negativo”.</Text>
           <Field label="Nome del conto" value={accountName} onChangeText={setAccountName} placeholder="Es. Conto corrente" />
-          <Field label="Saldo iniziale (€)" value={opening} onChangeText={setOpening} numeric placeholder="0,00" />
-          <Text style={styles.label}>Segno del saldo iniziale</Text>
-          <Choices choices={[{ value: 'positive', label: 'Positivo' }, { value: 'negative', label: 'Negativo' }]}
-            value={openingSign} onChange={setOpeningSign} />
+          <Field label="Saldo iniziale (€)" value={opening} onChangeText={setOpening} signed placeholder="0,00" />
+          <Text style={styles.fieldHint}>Lascia vuoto per zero. Per un debito scrivi, ad esempio, -100,00.</Text>
+          <Button label="Crea conto" disabled={busy} onPress={() => run(
+            () => addAccount(db, accountName, parseSignedCents(opening.trim() || '0')),
+            () => { setAccountName(''); setOpening(''); setAccountOpen(false); },
+          )} />
         </ScrollView>
-        <View style={styles.modalFooter}><Button label="Crea conto" disabled={busy} onPress={() => run(
-          () => addAccount(db, accountName, parseCents(opening, true) * (openingSign === 'negative' ? -1 : 1)),
-          () => { setAccountName(''); setOpening('0'); setOpeningSign('positive'); setAccountOpen(false); },
-        )} /></View>
       </SafeAreaView></SafeAreaProvider>
     </Modal>
     <Modal visible={recurrenceOpen} animationType="slide" onRequestClose={() => setRecurrenceOpen(false)}>
@@ -638,6 +632,9 @@ export default function FinanceApp() {
               <DetailLine label="Frequenza" value={frequencyLabel[selectedRecurrence.frequency]} />
               <DetailLine label="Prossima scadenza" value={formatDate(selectedRecurrence.next_due_date)} />
             </View>
+            {selectedRecurrence.active && selectedRecurrence.next_due_date <= today() &&
+              <View style={styles.detailPrimaryAction}><Button label="Conferma e registra spesa" disabled={busy}
+                onPress={() => confirmDue(selectedRecurrence)} /></View>}
             <Text style={styles.detailSectionTitle}>Gestione</Text>
             <Pressable style={styles.detailAction} onPress={() => editRecurrence(selectedRecurrence)} accessibilityRole="button">
               <View style={styles.detailActionIcon}><Text style={styles.detailActionSymbol}>✎</Text></View>
@@ -658,9 +655,6 @@ export default function FinanceApp() {
               <Text style={styles.rowChevron}>›</Text>
             </Pressable>
           </ScrollView>
-          {selectedRecurrence.active && selectedRecurrence.next_due_date <= today() &&
-            <View style={styles.modalFooter}><Button label="Conferma e registra spesa" disabled={busy}
-              onPress={() => confirmDue(selectedRecurrence)} /></View>}
         </> : recurrenceMode === 'form' && <>
           <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
             <DescriptionField value={recDescription} onChange={setRecDescription} suggestions={descriptions} />
@@ -671,16 +665,16 @@ export default function FinanceApp() {
             ]} />
             <DateField label={editingRecurrenceId === null ? 'Prima scadenza' : 'Prossima scadenza'} value={dueDate} onChange={setDueDate} />
             <SelectField label="Conto da addebitare" options={accountChoices} value={recAccountId} onChange={setRecAccountId} />
+            <Button label={editingRecurrenceId === null ? 'Crea ricorrenza' : 'Salva modifiche'}
+              disabled={busy || accounts.length === 0} onPress={() => run(async () => {
+                if (recAccountId === null) throw new Error('Scegli il conto da addebitare.');
+                if (editingRecurrenceId === null) {
+                  await addRecurrence(db, recDescription, parseCents(recAmount), recAccountId, frequency, dueDate);
+                } else {
+                  await updateRecurrence(db, editingRecurrenceId, recDescription, parseCents(recAmount), recAccountId, frequency, dueDate);
+                }
+              }, () => { setRecDescription(''); setRecAmount(''); setRecurrenceOpen(false); })} />
           </ScrollView>
-          <View style={styles.modalFooter}><Button label={editingRecurrenceId === null ? 'Crea ricorrenza' : 'Salva modifiche'}
-            disabled={busy || accounts.length === 0} onPress={() => run(async () => {
-              if (recAccountId === null) throw new Error('Scegli il conto da addebitare.');
-              if (editingRecurrenceId === null) {
-                await addRecurrence(db, recDescription, parseCents(recAmount), recAccountId, frequency, dueDate);
-              } else {
-                await updateRecurrence(db, editingRecurrenceId, recDescription, parseCents(recAmount), recAccountId, frequency, dueDate);
-              }
-            }, () => { setRecDescription(''); setRecAmount(''); setRecurrenceOpen(false); })} /></View>
         </>}
       </SafeAreaView></SafeAreaProvider>
     </Modal>
@@ -774,7 +768,7 @@ const styles = StyleSheet.create({
   deleteExplanation: { color: '#5f6e64', fontSize: 14, lineHeight: 21, marginBottom: 20 },
   deleteWarning: { backgroundColor: '#fff4e4', borderRadius: 13, padding: 16 },
   deleteWarningText: { color: '#7b542c', fontSize: 13, lineHeight: 19 },
-  deleteConfirm: { backgroundColor: '#af443b', borderRadius: 13, minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 15 },
+  deleteConfirm: { backgroundColor: '#af443b', borderRadius: 13, minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 15, marginTop: 16 },
   deleteConfirmText: { color: '#fff', fontSize: 14, fontWeight: '800', textAlign: 'center' },
   settingsDanger: { backgroundColor: '#fff6f4', borderWidth: 1.5, borderColor: '#e1a79d', borderRadius: 18, padding: 20, marginTop: 12 },
   settingsDangerTitle: { color: '#a83831', fontSize: 17, fontWeight: '800' },
@@ -786,6 +780,7 @@ const styles = StyleSheet.create({
   destructiveAction: { paddingVertical: 18, alignItems: 'center', marginTop: 8, borderWidth: 1, borderColor: '#e7b6ac', backgroundColor: '#fff4f1', borderRadius: 13 },
   destructiveText: { color: '#a83831', fontSize: 14, fontWeight: '800' },
   field: { marginBottom: 19 },
+  fieldHint: { color: '#6c7d72', fontSize: 13, lineHeight: 19, marginTop: -7, marginBottom: 15 },
   label: { color: '#3e5a4b', fontSize: 13, fontWeight: '800', marginBottom: 8 },
   input: { borderWidth: 1, borderColor: '#d6e0d7', borderRadius: 13, paddingHorizontal: 15, paddingVertical: 13, color: '#203c32', fontSize: 16, backgroundColor: '#fff', minHeight: 50 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginBottom: 20 },
@@ -831,6 +826,7 @@ const styles = StyleSheet.create({
   detailLabel: { color: '#72847a', fontSize: 13 },
   detailValue: { color: '#203c32', fontSize: 13, fontWeight: '700', textAlign: 'right', flexShrink: 1 },
   detailSectionTitle: { color: '#203c32', fontSize: 14, fontWeight: '700', marginBottom: 9 },
+  detailPrimaryAction: { marginBottom: 23 },
   detailAction: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e9e2', borderRadius: 15, paddingHorizontal: 17, paddingVertical: 16, marginBottom: 9, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 69 },
   detailActionIcon: { width: 37, height: 37, backgroundColor: '#e3efe8', borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   detailActionSymbol: { color: '#176451', fontSize: 20, fontWeight: '700' },
@@ -850,7 +846,6 @@ const styles = StyleSheet.create({
   modalSafe: { flex: 1, backgroundColor: '#f6f7f3' },
   modalHeader: { paddingHorizontal: 20, paddingVertical: 17, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e8ece6' },
   modalContent: { padding: 20, paddingBottom: 40 },
-  modalFooter: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#e1e7df' },
   formIntro: { color: '#687a6f', fontSize: 14, lineHeight: 21, marginBottom: 24 },
   recurrenceAside: { alignItems: 'flex-end' },
 });

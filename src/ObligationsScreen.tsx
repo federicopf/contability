@@ -180,16 +180,16 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
           <Text style={styles.note}>Se non scegli un conto, terrai traccia del debito o credito senza modificare i saldi.</Text></>}
           {editingId !== null && selected?.initial_account_name &&
             <Text style={styles.note}>Movimento iniziale collegato a {selected.initial_account_name}. Le modifiche all'importo aggiornano anche il saldo del conto.</Text>}
+          <ActionButton label={editingId === null ? 'Salva' : 'Salva modifiche'} disabled={busy} onPress={() => run(async () => {
+            if (editingId === null) {
+              if (linkAccount && accountId === null) throw new Error('Scegli il conto.');
+              await addObligation(db, kind, person, parseCents(amount), description, date, hasDueDate ? dueDate : null,
+                linkAccount ? accountId : null);
+            } else {
+              await updateObligation(db, editingId, person, parseCents(amount), description, date, hasDueDate ? dueDate : null);
+            }
+          }, () => setFormOpen(false))} />
         </ScrollView>
-        <View style={styles.modalFooter}><ActionButton label={editingId === null ? 'Salva' : 'Salva modifiche'} disabled={busy} onPress={() => run(async () => {
-          if (editingId === null) {
-            if (linkAccount && accountId === null) throw new Error('Scegli il conto.');
-            await addObligation(db, kind, person, parseCents(amount), description, date, hasDueDate ? dueDate : null,
-              linkAccount ? accountId : null);
-          } else {
-            await updateObligation(db, editingId, person, parseCents(amount), description, date, hasDueDate ? dueDate : null);
-          }
-        }, () => setFormOpen(false))} /></View>
       </SafeAreaView></SafeAreaProvider>
     </Modal>
 
@@ -213,6 +213,9 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
           <Pressable style={styles.editEntry} onPress={() => openEdit(selected)} accessibilityRole="button">
             <Text style={styles.editText}>Modifica persona, importo o scadenza</Text><Text style={styles.editChevron}>›</Text>
           </Pressable>
+          {selected.remaining_cents > 0 && <View style={styles.detailPrimaryAction}>
+            <ActionButton label="Registra un rimborso" onPress={openPayment} />
+          </View>}
           <Text style={styles.sectionTitle}>Rimborsi</Text>
           {payments.length === 0 && <Text style={styles.emptyHint}>Nessun rimborso registrato.</Text>}
           {payments.map(payment => <Pressable key={payment.id} style={styles.paymentRow} onPress={() => Alert.alert(
@@ -232,9 +235,6 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
             ],
           )} accessibilityRole="button"><Text style={styles.deleteText}>Elimina debito o credito</Text></Pressable>
         </ScrollView>
-          {selected.remaining_cents > 0 && <View style={styles.modalFooter}>
-            <ActionButton label="Registra un rimborso" onPress={openPayment} />
-          </View>}
         </>}
       </SafeAreaView></SafeAreaProvider>
     </Modal>
@@ -252,12 +252,12 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
             ? 'Aggiungi l’incasso al conto scelto' : 'Scala il pagamento dal conto scelto'}
             value={paymentLinkAccount} onPress={() => { setPaymentLinkAccount(!paymentLinkAccount); setPaymentAccountId(null); }} />
           {paymentLinkAccount && <SelectField label="Conto" value={paymentAccountId} options={accountChoices} onChange={setPaymentAccountId} />}
-        </ScrollView>
-          <View style={styles.modalFooter}><ActionButton label="Conferma rimborso" disabled={busy} onPress={() => run(async () => {
+          <ActionButton label="Conferma rimborso" disabled={busy} onPress={() => run(async () => {
             if (paymentLinkAccount && paymentAccountId === null) throw new Error('Scegli il conto.');
             await payObligation(db, selected.id, parseCents(paymentAmount), paymentDate,
               paymentLinkAccount ? paymentAccountId : null);
-          }, async () => { await reloadPayments(); setPaymentOpen(false); })} /></View>
+          }, async () => { await reloadPayments(); setPaymentOpen(false); })} />
+        </ScrollView>
         </>}
       </SafeAreaView></SafeAreaProvider>
     </Modal>
@@ -306,7 +306,6 @@ const styles = StyleSheet.create({
   modalTitle: { color: '#203c32', fontSize: 17, fontWeight: '800', flexShrink: 1 },
   close: { color: '#176451', fontSize: 14, fontWeight: '800', padding: 8 },
   modalContent: { padding: 20, paddingBottom: 42 },
-  modalFooter: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 15, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#e1e7df' },
   field: { marginBottom: 19 },
   label: { color: '#3e5a4b', fontSize: 13, fontWeight: '800', marginBottom: 8 },
   input: { borderWidth: 1, borderColor: '#d6e0d7', borderRadius: 13, paddingHorizontal: 15, paddingVertical: 13, color: '#203c32', fontSize: 16, backgroundColor: '#fff', minHeight: 50 },
@@ -338,6 +337,7 @@ const styles = StyleSheet.create({
   editEntry: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#dce7dc', borderRadius: 14, padding: 15, marginBottom: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   editText: { color: '#176451', fontSize: 13, fontWeight: '800', flexShrink: 1 },
   editChevron: { color: '#176451', fontSize: 20 },
+  detailPrimaryAction: { marginBottom: 25 },
   paymentRow: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e6ebe4', borderRadius: 14, padding: 15, marginTop: 9, flexDirection: 'row', alignItems: 'center', gap: 10 },
   paymentTitle: { color: '#20382e', fontSize: 14, fontWeight: '800' },
   paymentMeta: { color: '#77857a', fontSize: 11, marginTop: 5 },
