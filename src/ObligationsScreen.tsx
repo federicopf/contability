@@ -68,7 +68,7 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
   const creditTotal = active.filter(item => item.kind === 'credit').reduce((sum, item) => sum + item.remaining_cents, 0);
   const debtTotal = active.filter(item => item.kind === 'debt').reduce((sum, item) => sum + item.remaining_cents, 0);
   const selected = obligations.find(item => item.id === detailId);
-  const accountChoices = accounts.map(item => ({ value: item.id, label: item.name }));
+  const accountChoices = accounts.map(item => ({ value: item.id, label: item.label }));
 
   const run = async (action: () => Promise<void>, after?: () => Promise<void> | void) => {
     if (busy) return;

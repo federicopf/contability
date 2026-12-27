@@ -8,9 +8,9 @@ import { StatusBar } from 'expo-status-bar';
 import { useSQLiteContext } from 'expo-sqlite';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  Account, Frequency, Movement, Obligation, Recurrence, addAccount, addMovement, addRecurrence, closeAccount,
+  Account, AccountGroup, Frequency, Movement, Obligation, Recurrence, addAccount, addAccountGroup, addMovement, addRecurrence, closeAccount,
   confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadObligations, loadRecurrences, parseCents, parseSignedCents,
-  setRecurrenceActive, today, updateMovement, updateRecurrence, wipeAllData,
+  loadAccountGroups, setRecurrenceActive, today, updateMovement, updateRecurrence, wipeAllData,
 } from './db';
 import { DateField, DescriptionField, SelectField, formatDate } from './components/EntryFields';
 import ObligationsScreen from './ObligationsScreen';
@@ -92,6 +92,7 @@ function MovementRow({ item, accountId, onPress }: { item: Movement; accountId?:
       <Text style={styles.muted}>{formatDate(item.date)} · {item.kind === 'transfer'
         ? `${item.from_name} → ${item.to_name}`
         : item.kind === 'income' ? item.to_name : item.from_name}</Text>
+      {item.kind === 'transfer' && !!item.description && <Text style={styles.muted}>{item.description}</Text>}
     </View>
     <Text style={[styles.rowAmount, sign === '−' && styles.negative]}>{sign}{euro(item.amount_cents)}</Text>
     {onPress && <Text style={styles.rowChevron}>›</Text>}
@@ -111,10 +112,11 @@ export default function FinanceApp() {
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [nextAccounts, nextMovements, nextRecurrences, nextObligations] = await Promise.all([
-      loadAccounts(db), loadMovements(db), loadRecurrences(db), loadObligations(db),
+    const [nextAccounts, nextMovements, nextRecurrences, nextObligations, nextGroups] = await Promise.all([
+      loadAccounts(db), loadMovements(db), loadRecurrences(db), loadObligations(db), loadAccountGroups(db),
     ]);
     setAccounts(nextAccounts);
+    setGroups(nextGroups);
     setMovements(nextMovements);
     setRecurrences(nextRecurrences);
     setObligations(nextObligations);
@@ -132,6 +134,16 @@ export default function FinanceApp() {
   };
 
   const [accountName, setAccountName] = useState('');
+  const [groups, setGroups] = useState<AccountGroup[]>([]);
+  const [groupId, setGroupId] = useState<number | null>(null);
+  const [subName, setSubName] = useState('');
+  const openAccountForm = (parent: number | null = null) => {
+    setGroupId(parent);
+    setAccountName('');
+    setSubName(parent === null ? 'Saldo' : '');
+    setOpening('');
+    setAccountOpen(true);
+  };
   const [opening, setOpening] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
@@ -212,7 +224,7 @@ export default function FinanceApp() {
     ]);
   };
 
-  const accountChoices = accounts.map(account => ({ value: account.id, label: account.name }));
+  const accountChoices = accounts.map(account => ({ value: account.id, label: account.label }));
   const activeAccountIds = new Set(accounts.map(account => account.id));
   const canEditMovement = (item: Movement) =>
     item.obligation_id === null &&
@@ -281,7 +293,7 @@ export default function FinanceApp() {
               <Text style={styles.summaryLabel}>SALDO COMPLESSIVO</Text>
               <Text style={styles.summaryValue}>{euro(totalBalance)}</Text>
               <View style={styles.summaryFooter}>
-                <Text style={styles.summaryHint}>{accounts.length} {accounts.length === 1 ? 'conto' : 'conti'} collegati</Text>
+                <Text style={styles.summaryHint}>{groups.length} {groups.length === 1 ? 'conto' : 'conti'}</Text>
                 <Text style={styles.summaryHint}>{monthLabel}</Text>
               </View>
             </View>
@@ -307,7 +319,7 @@ export default function FinanceApp() {
             </> : <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>Inizia dal primo conto</Text>
               <Text style={styles.emptyCopy}>Aggiungi un conto per registrare entrate, uscite e trasferimenti.</Text>
-              <Button label="Crea un conto" onPress={() => setAccountOpen(true)} />
+              <Button label="Crea un conto" onPress={() => openAccountForm()} />
             </View>}
             <SectionHeading title="Debiti e crediti" action="Apri ›" onPress={() => changeTab('obligations')} />
             <Pressable style={styles.obligationsPreview} onPress={() => changeTab('obligations')} accessibilityRole="button">
@@ -327,19 +339,26 @@ export default function FinanceApp() {
             <Text style={styles.eyebrow}>I TUOI CONTI</Text>
             <View style={styles.pageHeading}>
               <Text style={[styles.pageTitle, styles.inlineTitle]}>Conti</Text>
-              <Pressable style={styles.addAction} onPress={() => setAccountOpen(true)} accessibilityRole="button">
+              <Pressable style={styles.addAction} onPress={() => openAccountForm()} accessibilityRole="button">
                 <Text style={styles.addActionText}>+  Aggiungi</Text>
               </Pressable>
             </View>
-            <Text style={styles.pageSubhead}>{accounts.length} {accounts.length === 1 ? 'conto attivo' : 'conti attivi'}</Text>
+            <Text style={styles.pageSubhead}>{groups.length} {groups.length === 1 ? 'conto' : 'conti'}</Text>
             <View style={styles.accountsTotal}><Text style={styles.accountsTotalLabel}>TOTALE DISPONIBILE</Text>
               <Text style={styles.accountsTotalValue}>{euro(totalBalance)}</Text></View>
-            {accounts.length === 0 && <View style={styles.emptyCard}>
+            {groups.length === 0 && <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>Nessun conto</Text>
               <Text style={styles.emptyCopy}>Crea il primo conto per iniziare a tenere traccia del denaro.</Text>
-              <Button label="Crea un conto" onPress={() => setAccountOpen(true)} />
+              <Button label="Crea un conto" onPress={() => openAccountForm()} />
             </View>}
-            {accounts.map(account => {
+            {groups.map(group => {
+              const children = accounts.filter(account => account.group_id === group.id);
+              const total = children.reduce((sum, account) => sum + account.balance_cents, 0);
+              return <View key={group.id} style={styles.emptyCard}>
+                <SectionHeading title={group.name} action="+ Sottoconto" onPress={() => openAccountForm(group.id)} />
+                <Text style={styles.accountsTotalValue}>{euro(total)}</Text>
+                {children.length === 0 && <Text style={styles.empty}>Nessun sottoconto</Text>}
+                {children.map(account => {
               const linked = recurrences.filter(item => item.account_id === account.id && item.active).length;
               return <Pressable key={account.id} style={styles.accountCard} onPress={() => showAccount(account.id)}>
                 <View style={styles.accountIcon}><Text style={styles.accountIconText}>{account.name.trim().charAt(0).toUpperCase()}</Text></View>
@@ -349,6 +368,8 @@ export default function FinanceApp() {
                 </View>
                 <View style={styles.accountAside}><Text style={[styles.accountBalance, account.balance_cents < 0 && styles.negative]}>{euro(account.balance_cents)}</Text><Text style={styles.accountChevron}>›</Text></View>
               </Pressable>;
+                })}
+              </View>;
             })}
           </>}
 
@@ -357,7 +378,7 @@ export default function FinanceApp() {
               contentRef.current?.scrollTo({ y: 0, animated: false });
               setSelectedAccountId(null);
             }}><Text style={styles.back}>‹  Tutti i conti</Text></Pressable>
-            <Text style={styles.eyebrow}>DETTAGLIO CONTO</Text>
+            <Text style={styles.eyebrow}>{groups.find(group => group.id === currentAccount.group_id)?.name}</Text>
             <Text style={styles.pageTitle}>{currentAccount.name}</Text>
             <View style={styles.summary}>
               <Text style={styles.summaryLabel}>SALDO ATTUALE</Text>
@@ -398,8 +419,8 @@ export default function FinanceApp() {
               setDeleteOpen(true);
             }}>
               <View style={styles.deleteIcon}><Text style={styles.deleteIconText}>×</Text></View>
-              <View style={styles.rowMain}><Text style={styles.deleteEntryTitle}>Elimina conto</Text>
-                <Text style={styles.deleteEntryHint}>Chiudi il conto e conserva lo storico</Text></View>
+              <View style={styles.rowMain}><Text style={styles.deleteEntryTitle}>Elimina sottoconto</Text>
+                <Text style={styles.deleteEntryHint}>Chiudi il sottoconto e conserva lo storico</Text></View>
               <Text style={styles.deleteChevron}>›</Text>
             </Pressable>
           </>}
@@ -493,14 +514,14 @@ export default function FinanceApp() {
     <Modal visible={deleteOpen} animationType="slide" onRequestClose={() => setDeleteOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
         <View style={styles.modalHeader}>
-          <Text style={styles.cardTitle}>Elimina conto</Text>
+          <Text style={styles.cardTitle}>Elimina sottoconto</Text>
           <Pressable onPress={() => setDeleteOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
         </View>
         {currentAccount && <>
           <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent}>
             <View style={styles.deleteHero}>
-              <Text style={styles.deleteEyebrow}>CONTO DA ELIMINARE</Text>
-              <Text style={styles.deleteHeroTitle}>{currentAccount.name}</Text>
+              <Text style={styles.deleteEyebrow}>SOTTOCONTO DA ELIMINARE</Text>
+              <Text style={styles.deleteHeroTitle}>{currentAccount.label}</Text>
               <Text style={styles.deleteHeroAmount}>{euro(currentAccount.balance_cents)}</Text>
             </View>
             <Text style={styles.deleteExplanation}>{currentAccount.balance_cents === 0
@@ -516,7 +537,7 @@ export default function FinanceApp() {
               <View style={styles.deleteWarning}><Text style={styles.deleteWarningText}>Crea prima un altro conto per trasferire il saldo.</Text></View>}
             <Pressable style={[styles.deleteConfirm, (busy || (currentAccount.balance_cents !== 0 && deleteTargetId === null)) && styles.disabled]}
               disabled={busy || (currentAccount.balance_cents !== 0 && deleteTargetId === null)}
-              accessibilityRole="button" onPress={() => Alert.alert('Elimina conto', `Eliminare ${currentAccount.name}?`, [
+              accessibilityRole="button" onPress={() => Alert.alert('Elimina sottoconto', `Eliminare ${currentAccount.label}?`, [
                 { text: 'Annulla', style: 'cancel' },
                 { text: 'Elimina', style: 'destructive', onPress: () => run(
                   () => closeAccount(db, currentAccount.id, deleteTargetId),
@@ -551,14 +572,15 @@ export default function FinanceApp() {
           {kind === 'transfer' && <Text style={styles.formIntro}>Sposta denaro tra due conti. Non verrà conteggiato come entrata o uscita.</Text>}
           <Field label="Importo (€)" value={amount} onChangeText={setAmount} numeric placeholder="0,00" />
           {kind !== 'transfer' && <DescriptionField value={description} onChange={setDescription} suggestions={descriptions} />}
-          {kind !== 'income' && <SelectField label="Conto di origine" options={accountChoices} value={fromId} onChange={id => {
+          {kind !== 'income' && <SelectField label="Sottoconto di origine" options={accountChoices} value={fromId} onChange={id => {
             setFromId(id);
             if (kind === 'transfer' && toId === id) setToId(null);
           }} />}
-          {kind !== 'expense' && <SelectField label="Conto di destinazione"
+          {kind !== 'expense' && <SelectField label="Sottoconto di destinazione"
             options={kind === 'transfer' ? accountChoices.filter(choice => choice.value !== fromId) : accountChoices}
             value={toId} onChange={setToId} />}
           <DateField label="Data" value={date} onChange={setDate} />
+          {kind === 'transfer' && <Field label="Nota facoltativa" value={description} onChangeText={setDescription} />}
           <Button label={editingMovementId === null ? 'Salva movimento' : 'Salva modifiche'}
             disabled={busy || accounts.length === 0} onPress={() => run(async () => {
               if (kind !== 'income' && fromId === null) throw new Error('Scegli il conto di origine.');
@@ -589,16 +611,21 @@ export default function FinanceApp() {
     <Modal visible={accountOpen} animationType="slide" onRequestClose={() => setAccountOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
         <View style={styles.modalHeader}>
-          <Text style={styles.cardTitle}>Nuovo conto</Text>
+          <Text style={styles.cardTitle}>{groupId === null ? 'Nuovo conto' : 'Nuovo sottoconto'}</Text>
           <Pressable onPress={() => setAccountOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
         </View>
         <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-          <Field label="Nome del conto" value={accountName} onChangeText={setAccountName} placeholder="Es. Conto corrente" />
+          {groupId === null && <Field label="Nome del conto" value={accountName} onChangeText={setAccountName} placeholder="Es. Intesa" />}
+          <Field label={groupId === null ? 'Nome del primo sottoconto' : 'Nome del sottoconto'} value={subName}
+            onChangeText={setSubName} placeholder="Es. Risparmio" />
           <Field label="Saldo iniziale (€)" value={opening} onChangeText={setOpening} signed placeholder="0,00" />
           <Text style={styles.fieldHint}>Lascia vuoto per zero. Per un debito scrivi, ad esempio, -100,00.</Text>
-          <Button label="Crea conto" disabled={busy} onPress={() => run(
-            () => addAccount(db, accountName, parseSignedCents(opening.trim() || '0')),
-            () => { setAccountName(''); setOpening(''); setAccountOpen(false); },
+          <Button label={groupId === null ? 'Crea conto' : 'Crea sottoconto'} disabled={busy} onPress={() => run(
+            () => {
+              const balance = parseSignedCents(opening.trim() || '0');
+              return groupId === null ? addAccountGroup(db, accountName, subName, balance) : addAccount(db, subName, balance, groupId);
+            },
+            () => { setAccountOpen(false); changeTab('accounts'); },
           )} />
         </ScrollView>
       </SafeAreaView></SafeAreaProvider>
@@ -664,7 +691,7 @@ export default function FinanceApp() {
               { value: 'weekly', label: 'Settimanale' }, { value: 'monthly', label: 'Mensile' }, { value: 'yearly', label: 'Annuale' },
             ]} />
             <DateField label={editingRecurrenceId === null ? 'Prima scadenza' : 'Prossima scadenza'} value={dueDate} onChange={setDueDate} />
-            <SelectField label="Conto da addebitare" options={accountChoices} value={recAccountId} onChange={setRecAccountId} />
+            <SelectField label="Sottoconto da addebitare" options={accountChoices} value={recAccountId} onChange={setRecAccountId} />
             <Button label={editingRecurrenceId === null ? 'Crea ricorrenza' : 'Salva modifiche'}
               disabled={busy || accounts.length === 0} onPress={() => run(async () => {
                 if (recAccountId === null) throw new Error('Scegli il conto da addebitare.');

@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-export type Account = { id: number; name: string; opening_cents: number; balance_cents: number };
+export type AccountGroup = { id: number; name: string };
+export type Account = { id: number; name: string; group_id: number | null; label: string; opening_cents: number; balance_cents: number };
 export type Movement = {
   id: number;
   kind: 'income' | 'expense' | 'transfer';
@@ -101,13 +102,19 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS account_groups (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE
+    );
     CREATE TABLE IF NOT EXISTS accounts (
       id INTEGER PRIMARY KEY NOT NULL,
-      name TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL COLLATE NOCASE,
+      group_id INTEGER REFERENCES account_groups(id),
       opening_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_cents >= 0),
       opening_debt_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_debt_cents >= 0),
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      closed_at TEXT
+      closed_at TEXT,
+      UNIQUE (group_id, name)
     );
     CREATE TABLE IF NOT EXISTS recurrences (
       id INTEGER PRIMARY KEY NOT NULL,
@@ -160,6 +167,9 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
     );
   `);
   const accountColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(accounts)');
+  if (!accountColumns.some(column => column.name === 'group_id')) {
+    await db.execAsync('ALTER TABLE accounts ADD COLUMN group_id INTEGER REFERENCES account_groups(id)');
+  }
   if (!accountColumns.some(column => column.name === 'closed_at')) {
     await db.execAsync('ALTER TABLE accounts ADD COLUMN closed_at TEXT');
   }
@@ -172,12 +182,26 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
   }
 }
 
+export function loadAccountGroups(db: SQLiteDatabase): Promise<AccountGroup[]> {
+  return db.getAllAsync<AccountGroup>('SELECT id, name FROM account_groups ORDER BY name');
+}
+
+export async function addAccountGroup(db: SQLiteDatabase, name: string, subName: string, opening: number): Promise<void> {
+  if (!name.trim()) throw new Error('Inserisci il nome del conto.');
+  await db.withTransactionAsync(async () => {
+    const result = await db.runAsync('INSERT INTO account_groups (name) VALUES (?)', name.trim());
+    await addAccount(db, subName, opening, result.lastInsertRowId);
+  });
+}
+
 export async function loadAccounts(db: SQLiteDatabase): Promise<Account[]> {
   return db.getAllAsync<Account>(`
-    SELECT a.id, a.name, a.opening_cents - a.opening_debt_cents AS opening_cents,
+    SELECT a.id, a.name, a.group_id, COALESCE(g.name || ' - ', '') || a.name AS label,
+      a.opening_cents - a.opening_debt_cents AS opening_cents,
       a.opening_cents - a.opening_debt_cents + COALESCE(SUM(CASE WHEN m.to_account_id = a.id THEN m.amount_cents ELSE 0 END), 0)
       - COALESCE(SUM(CASE WHEN m.from_account_id = a.id THEN m.amount_cents ELSE 0 END), 0) AS balance_cents
     FROM accounts a LEFT JOIN movements m ON m.to_account_id = a.id OR m.from_account_id = a.id
+    LEFT JOIN account_groups g ON g.id = a.group_id
     WHERE a.closed_at IS NULL
     GROUP BY a.id ORDER BY a.name COLLATE NOCASE
   `);
@@ -187,18 +211,22 @@ export async function loadMovements(db: SQLiteDatabase): Promise<Movement[]> {
   return db.getAllAsync<Movement>(`
     SELECT m.id, m.kind, m.amount_cents, m.date, m.description, m.from_account_id, m.to_account_id,
       m.recurrence_id, m.recurrence_due_date, m.obligation_id,
-      source.name AS from_name, destination.name AS to_name
+      COALESCE(sg.name || ' - ', '') || source.name AS from_name,
+      COALESCE(dg.name || ' - ', '') || destination.name AS to_name
     FROM movements m
     LEFT JOIN accounts source ON source.id = m.from_account_id
     LEFT JOIN accounts destination ON destination.id = m.to_account_id
+    LEFT JOIN account_groups sg ON sg.id = source.group_id
+    LEFT JOIN account_groups dg ON dg.id = destination.group_id
     ORDER BY m.date DESC, m.id DESC
   `);
 }
 
 export async function loadRecurrences(db: SQLiteDatabase): Promise<Recurrence[]> {
   return db.getAllAsync<Recurrence>(`
-    SELECT r.*, a.name AS account_name FROM recurrences r
+    SELECT r.*, COALESCE(g.name || ' - ', '') || a.name AS account_name FROM recurrences r
     JOIN accounts a ON a.id = r.account_id
+    LEFT JOIN account_groups g ON g.id = a.group_id
     WHERE a.closed_at IS NULL
     ORDER BY r.active DESC, r.next_due_date, r.id
   `);
@@ -206,11 +234,12 @@ export async function loadRecurrences(db: SQLiteDatabase): Promise<Recurrence[]>
 
 export async function loadObligations(db: SQLiteDatabase): Promise<Obligation[]> {
   return db.getAllAsync<Obligation>(`
-    SELECT o.*, a.name AS initial_account_name, COALESCE(SUM(p.amount_cents), 0) AS paid_cents,
+    SELECT o.*, COALESCE(g.name || ' - ', '') || a.name AS initial_account_name, COALESCE(SUM(p.amount_cents), 0) AS paid_cents,
       o.amount_cents - COALESCE(SUM(p.amount_cents), 0) AS remaining_cents
     FROM obligations o LEFT JOIN obligation_payments p ON p.obligation_id = o.id
     LEFT JOIN movements initial_movement ON initial_movement.id = o.initial_movement_id
     LEFT JOIN accounts a ON a.id = COALESCE(initial_movement.from_account_id, initial_movement.to_account_id)
+    LEFT JOIN account_groups g ON g.id = a.group_id
     GROUP BY o.id
     ORDER BY (o.amount_cents - COALESCE(SUM(p.amount_cents), 0) > 0) DESC,
       o.due_date IS NULL, o.due_date, o.id DESC
@@ -219,8 +248,9 @@ export async function loadObligations(db: SQLiteDatabase): Promise<Obligation[]>
 
 export async function loadObligationPayments(db: SQLiteDatabase, obligationId: number): Promise<ObligationPayment[]> {
   return db.getAllAsync<ObligationPayment>(`
-    SELECT p.*, a.name AS account_name FROM obligation_payments p
+    SELECT p.*, COALESCE(g.name || ' - ', '') || a.name AS account_name FROM obligation_payments p
     LEFT JOIN accounts a ON a.id = p.account_id
+    LEFT JOIN account_groups g ON g.id = a.group_id
     WHERE p.obligation_id = ? ORDER BY p.date DESC, p.id DESC
   `, obligationId);
 }
@@ -377,15 +407,16 @@ export async function wipeAllData(db: SQLiteDatabase): Promise<void> {
     await db.runAsync('DELETE FROM recurrences');
     await db.runAsync('DELETE FROM obligations');
     await db.runAsync('DELETE FROM accounts');
+    await db.runAsync('DELETE FROM account_groups');
   });
 }
 
-export async function addAccount(db: SQLiteDatabase, name: string, openingCents: number): Promise<void> {
+export async function addAccount(db: SQLiteDatabase, name: string, openingCents: number, groupId: number | null = null): Promise<void> {
   if (!name.trim()) throw new Error('Inserisci il nome del conto.');
   if (!Number.isSafeInteger(openingCents)) throw new Error('Inserisci un saldo iniziale valido.');
   await db.runAsync(
-    'INSERT INTO accounts (name, opening_cents, opening_debt_cents) VALUES (?, ?, ?)',
-    name.trim(), Math.max(0, openingCents), Math.max(0, -openingCents),
+    'INSERT INTO accounts (name, opening_cents, opening_debt_cents, group_id) VALUES (?, ?, ?, ?)',
+    name.trim(), Math.max(0, openingCents), Math.max(0, -openingCents), groupId,
   );
 }
 
@@ -437,7 +468,7 @@ export async function addMovement(
   await db.runAsync(
     `INSERT INTO movements (kind, amount_cents, date, description, from_account_id, to_account_id)
      VALUES (?, ?, ?, ?, ?, ?)`,
-    kind, amountCents, date, kind === 'transfer' ? '' : description.trim(), fromId, toId,
+    kind, amountCents, date, description.trim(), fromId, toId,
   );
 }
 
@@ -480,7 +511,7 @@ export async function updateMovement(db: SQLiteDatabase, id: number, input: Move
   }
   await db.runAsync(
     `UPDATE movements SET kind = ?, amount_cents = ?, date = ?, description = ?, from_account_id = ?, to_account_id = ? WHERE id = ?`,
-    input.kind, input.amount_cents, input.date, input.kind === 'transfer' ? '' : input.description.trim(),
+    input.kind, input.amount_cents, input.date, input.description.trim(),
     input.from_account_id, input.to_account_id, id,
   );
 }

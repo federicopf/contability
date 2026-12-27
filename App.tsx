@@ -8,7 +8,7 @@ import { initialize } from './src/db';
 export default function App() {
   return <SafeAreaProvider>
     <Suspense fallback={<View style={styles.loading}><ActivityIndicator size="large" color="#1e5b4b" /></View>}>
-      <SQLiteProvider databaseName="contability.db" onInit={initialize} useSuspense>
+      <SQLiteProvider databaseName="contability-subaccounts.db" onInit={initialize} useSuspense>
         <FinanceApp />
       </SQLiteProvider>
     </Suspense>
