@@ -2,7 +2,7 @@ import { FormHeader } from './components/FormHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable,
-  ScrollView, StyleSheet, Text, TextInput, View,
+  ScrollView, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -12,6 +12,7 @@ import {
   Account, AccountGroup, AccountType, Frequency, Movement, Obligation, Recurrence, addAccount, addAccountGroup, addMovement, addRecurrence, closeAccount,
   confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadObligations, loadRecurrences, parseCents, parseSignedCents,
   loadAccountGroups, nextDue, setRecurrenceActive, syncCreditCard, today, updateMovement, updateRecurrence, wipeAllData,
+  PendingTransfer, addPendingTransfer, cancelPendingTransfer, loadPendingTransfers, settlePendingTransfer,
 } from './db';
 import { DateField, DescriptionField, SelectField, formatDate } from './components/EntryFields';
 import ObligationsScreen from './ObligationsScreen';
@@ -110,18 +111,22 @@ export default function FinanceApp() {
   const [movements, setMovements] = useState<Movement[]>([]);
   const [recurrences, setRecurrences] = useState<Recurrence[]>([]);
   const [obligations, setObligations] = useState<Obligation[]>([]);
+  const [pendingTransfers, setPendingTransfers] = useState<PendingTransfer[]>([]);
+  const [selectedPending, setSelectedPending] = useState<PendingTransfer | null>(null);
+  const [arrivalDate, setArrivalDate] = useState(today);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [nextAccounts, nextMovements, nextRecurrences, nextObligations, nextGroups] = await Promise.all([
-      loadAccounts(db), loadMovements(db), loadRecurrences(db), loadObligations(db), loadAccountGroups(db),
+    const [nextAccounts, nextMovements, nextRecurrences, nextObligations, nextGroups, nextPending] = await Promise.all([
+      loadAccounts(db), loadMovements(db), loadRecurrences(db), loadObligations(db), loadAccountGroups(db), loadPendingTransfers(db),
     ]);
     setAccounts(nextAccounts);
     setGroups(nextGroups);
     setMovements(nextMovements);
     setRecurrences(nextRecurrences);
     setObligations(nextObligations);
+    setPendingTransfers(nextPending);
     setLoading(false);
   }, [db]);
 
@@ -168,6 +173,7 @@ export default function FinanceApp() {
   const [editingRecurrenceId, setEditingRecurrenceId] = useState<number | null>(null);
   const [kind, setKind] = useState<Movement['kind']>('expense');
   const [amount, setAmount] = useState('');
+  const [transferPending, setTransferPending] = useState(false);
   const [date, setDate] = useState(today());
   const [description, setDescription] = useState('');
   const [fromId, setFromId] = useState<number | null>(null);
@@ -179,6 +185,7 @@ export default function FinanceApp() {
   const [dueDate, setDueDate] = useState(today());
 
   const openMovement = (movementKind: Movement['kind'], accountId?: number) => {
+    setTransferPending(false);
     setEditingMovementId(null);
     setKind(movementKind);
     setAmount('');
@@ -368,6 +375,11 @@ export default function FinanceApp() {
                 <Text style={styles.obligationsPreviewDebt}>{euro(openDebts)}</Text></View>
               <Text style={styles.rowChevron}>›</Text>
             </Pressable>
+            {pendingTransfers.length > 0 && <Pressable style={styles.row} accessibilityRole="button"
+              onPress={() => changeTab('accounts')}>
+              <Text style={[styles.rowMain, styles.rowTitle]}>Trasferimenti pendenti</Text>
+              <Text style={styles.rowAmount}>{pendingTransfers.length} ›</Text>
+            </Pressable>}
             <SectionHeading title="Ultimi movimenti" action="Vedi conti ›" onPress={() => changeTab('accounts')} />
             {movements.length === 0 && <Text style={styles.empty}>Nessun movimento registrato.</Text>}
             {movements.slice(0, 5).map(item => <MovementRow key={item.id} item={item}
@@ -383,6 +395,18 @@ export default function FinanceApp() {
             </View>
             <View style={styles.accountsTotal}><Text style={styles.accountsTotalLabel}>Saldo complessivo</Text>
               <Text style={styles.accountsTotalValue}>{euro(totalBalance)}</Text></View>
+            {pendingTransfers.length > 0 && <>
+              <SectionHeading title={`Trasferimenti pendenti · ${pendingTransfers.length}`} />
+              {pendingTransfers.map(item => <Pressable key={item.id} style={styles.row} accessibilityRole="button"
+                onPress={() => { setArrivalDate(today()); setSelectedPending(item); }}>
+                <View style={styles.rowMain}>
+                  <Text style={styles.rowTitle}>{item.from_name} → {item.to_name}</Text>
+                  <Text style={styles.muted}>Inviato il {formatDate(item.sent_date)}</Text>
+                </View>
+                <Text style={styles.rowAmount}>{euro(item.amount_cents)}</Text>
+                <Text style={styles.rowChevron}>›</Text>
+              </Pressable>)}
+            </>}
             {groups.length === 0 && <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>Nessun conto</Text>
               <Text style={styles.emptyCopy}>Crea il primo conto per iniziare a tenere traccia del denaro.</Text>
@@ -562,6 +586,31 @@ export default function FinanceApp() {
       </View>}
     </KeyboardAvoidingView>
 
+    <Modal visible={selectedPending !== null} animationType="slide" onRequestClose={() => setSelectedPending(null)}>
+      {selectedPending && <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
+        <FormHeader title="Trasferimento pendente" saveLabel="Arrivato" disabled={busy}
+          onClose={() => setSelectedPending(null)} onSave={() => run(
+            () => settlePendingTransfer(db, selectedPending.id, arrivalDate),
+            () => setSelectedPending(null),
+          )} />
+        <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent}>
+          <DetailLine label="Da" value={selectedPending.from_name} />
+          <DetailLine label="A" value={selectedPending.to_name} />
+          <DetailLine label="Importo" value={euro(selectedPending.amount_cents)} />
+          <DetailLine label="Inviato il" value={formatDate(selectedPending.sent_date)} />
+          {!!selectedPending.description && <DetailLine label="Nota" value={selectedPending.description} />}
+          <DateField label="Data di arrivo" value={arrivalDate} onChange={setArrivalDate} />
+          <Text style={styles.formIntro}>Tocca Arrivato per registrare il trasferimento e aggiornare i saldi.</Text>
+          <Pressable style={styles.destructiveAction} accessibilityRole="button" disabled={busy}
+            onPress={() => Alert.alert('Annullare il trasferimento pendente?', 'Verrà rimosso dalla lista.', [
+              { text: 'Indietro', style: 'cancel' },
+              { text: 'Annulla trasferimento', style: 'destructive', onPress: () => run(
+                () => cancelPendingTransfer(db, selectedPending.id), () => setSelectedPending(null),
+              ) },
+            ])}><Text style={styles.destructiveText}>Annulla trasferimento</Text></Pressable>
+        </ScrollView>
+      </SafeAreaView></SafeAreaProvider>}
+    </Modal>
     <Modal visible={creditCardOpen && !!currentAccount} animationType="slide" onRequestClose={() => setCreditCardOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
         <FormHeader title="Carta di credito" onClose={() => setCreditCardOpen(false)}
@@ -641,7 +690,11 @@ export default function FinanceApp() {
               const fromAccountId = kind === 'income' ? null : fromId;
               const toAccountId = kind === 'expense' ? null : toId;
               if (editingMovementId === null) {
-                await addMovement(db, kind, parseCents(amount), date, description, fromAccountId, toAccountId);
+                if (kind === 'transfer' && transferPending && fromAccountId !== null && toAccountId !== null) {
+                  await addPendingTransfer(db, parseCents(amount), date, description, fromAccountId, toAccountId);
+                } else {
+                  await addMovement(db, kind, parseCents(amount), date, description, fromAccountId, toAccountId);
+                }
               } else {
                 await updateMovement(db, editingMovementId, {
                   kind, amount_cents: parseCents(amount), date, description,
@@ -668,7 +721,14 @@ export default function FinanceApp() {
           {kind !== 'expense' && <SelectField label="Sottoconto di destinazione"
             options={kind === 'transfer' ? accountChoices.filter(choice => choice.value !== fromId) : accountChoices}
             value={toId} onChange={setToId} />}
-          <DateField label="Data" value={date} onChange={setDate} />
+          {kind === 'transfer' && editingMovementId === null && <View style={styles.row}>
+            <View style={styles.rowMain}>
+              <Text style={styles.rowTitle}>In attesa di arrivo</Text>
+              <Text style={styles.muted}>I saldi si aggiornano quando registri l’arrivo.</Text>
+            </View>
+            <Switch value={transferPending} onValueChange={setTransferPending} accessibilityLabel="In attesa di arrivo" />
+          </View>}
+          <DateField label={kind === 'transfer' && editingMovementId === null && transferPending ? 'Data di invio' : 'Data'} value={date} onChange={setDate} />
           {kind === 'transfer' && <Field label="Nota facoltativa" value={description} onChangeText={setDescription} />}
           {editingMovementId !== null && <Pressable style={styles.destructiveAction} onPress={() => {
             const id = editingMovementId;

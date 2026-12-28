@@ -2,6 +2,10 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 export type AccountGroup = { id: number; name: string };
 export type AccountType = 'debit' | 'credit' | 'cash';
+export type PendingTransfer = {
+  id: number; amount_cents: number; sent_date: string; description: string;
+  from_account_id: number; to_account_id: number; from_name: string; to_name: string;
+};
 export type Account = { id: number; name: string; group_id: number | null; label: string; opening_cents: number; balance_cents: number; credit_limit_cents: number | null; type: AccountType };
 export type Movement = {
   id: number;
@@ -129,6 +133,15 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
       anchor_day INTEGER NOT NULL,
       anchor_month INTEGER NOT NULL,
       active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))
+    );
+    CREATE TABLE IF NOT EXISTS pending_transfers (
+      id INTEGER PRIMARY KEY,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      sent_date TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      from_account_id INTEGER NOT NULL REFERENCES accounts(id),
+      to_account_id INTEGER NOT NULL REFERENCES accounts(id),
+      CHECK (from_account_id <> to_account_id)
     );
     CREATE TABLE IF NOT EXISTS obligations (
       id INTEGER PRIMARY KEY NOT NULL,
@@ -434,6 +447,7 @@ export async function wipeAllData(db: SQLiteDatabase): Promise<void> {
     await db.runAsync('DELETE FROM movements');
     await db.runAsync('DELETE FROM recurrences');
     await db.runAsync('DELETE FROM obligations');
+    await db.runAsync('DELETE FROM pending_transfers');
     await db.runAsync('DELETE FROM accounts');
     await db.runAsync('DELETE FROM account_groups');
   });
@@ -451,6 +465,10 @@ export async function addAccount(db: SQLiteDatabase, name: string, openingCents:
 export async function closeAccount(db: SQLiteDatabase, id: number, targetId: number | null): Promise<void> {
   if (id === targetId) throw new Error('Scegli un conto diverso.');
   await db.withTransactionAsync(async () => {
+    const pending = await db.getFirstAsync(
+      'SELECT id FROM pending_transfers WHERE from_account_id = ? OR to_account_id = ? LIMIT 1', id, id,
+    );
+    if (pending) throw new Error('Registra o annulla i trasferimenti pendenti prima di chiudere il sottoconto.');
     const activeAccounts = await loadAccounts(db);
     const account = activeAccounts.find(item => item.id === id);
     const target = activeAccounts.find(item => item.id === targetId);
@@ -480,6 +498,49 @@ export async function closeAccount(db: SQLiteDatabase, id: number, targetId: num
       account.id,
     );
   });
+}
+
+export function loadPendingTransfers(db: SQLiteDatabase): Promise<PendingTransfer[]> {
+  return db.getAllAsync<PendingTransfer>(`
+    SELECT p.*, COALESCE(sg.name || ' - ', '') || source.name AS from_name,
+      COALESCE(dg.name || ' - ', '') || destination.name AS to_name
+    FROM pending_transfers p
+    JOIN accounts source ON source.id = p.from_account_id
+    JOIN accounts destination ON destination.id = p.to_account_id
+    LEFT JOIN account_groups sg ON sg.id = source.group_id
+    LEFT JOIN account_groups dg ON dg.id = destination.group_id
+    ORDER BY p.sent_date, p.id
+  `);
+}
+
+export async function addPendingTransfer(db: SQLiteDatabase, amount: number, date: string, description: string, from: number, to: number): Promise<void> {
+  validDate(date);
+  if (date > today()) throw new Error('La data di invio non può essere futura.');
+  if (from === to) throw new Error('Scegli due sottoconti diversi.');
+  const result = await db.runAsync(`
+    INSERT INTO pending_transfers (amount_cents, sent_date, description, from_account_id, to_account_id)
+    SELECT ?, ?, ?, source.id, destination.id FROM accounts source, accounts destination
+    WHERE source.id = ? AND destination.id = ? AND source.closed_at IS NULL AND destination.closed_at IS NULL
+  `, amount, date, description.trim(), from, to);
+  if (!result.changes) throw new Error('Uno dei due sottoconti non è disponibile.');
+}
+
+export async function settlePendingTransfer(db: SQLiteDatabase, id: number, arrivalDate: string): Promise<void> {
+  validDate(arrivalDate);
+  await db.withTransactionAsync(async () => {
+    const transfer = await db.getFirstAsync<PendingTransfer>('SELECT * FROM pending_transfers WHERE id = ?', id);
+    if (!transfer) throw new Error('Il trasferimento non è più in attesa.');
+    if (arrivalDate < transfer.sent_date || arrivalDate > today()) {
+      throw new Error('Scegli una data di arrivo tra la data di invio e oggi.');
+    }
+    await addMovement(db, 'transfer', transfer.amount_cents, arrivalDate, transfer.description,
+      transfer.from_account_id, transfer.to_account_id);
+    await db.runAsync('DELETE FROM pending_transfers WHERE id = ?', id);
+  });
+}
+
+export async function cancelPendingTransfer(db: SQLiteDatabase, id: number): Promise<void> {
+  await db.runAsync('DELETE FROM pending_transfers WHERE id = ?', id);
 }
 
 export async function addMovement(
