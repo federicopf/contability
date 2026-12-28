@@ -11,7 +11,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   Account, AccountGroup, Frequency, Movement, Obligation, Recurrence, addAccount, addAccountGroup, addMovement, addRecurrence, closeAccount,
   confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadObligations, loadRecurrences, parseCents, parseSignedCents,
-  loadAccountGroups, nextDue, setRecurrenceActive, today, updateMovement, updateRecurrence, wipeAllData,
+  loadAccountGroups, nextDue, setRecurrenceActive, syncCreditCard, today, updateMovement, updateRecurrence, wipeAllData,
 } from './db';
 import { DateField, DescriptionField, SelectField, formatDate } from './components/EntryFields';
 import ObligationsScreen from './ObligationsScreen';
@@ -148,6 +148,9 @@ export default function FinanceApp() {
   };
   const [opening, setOpening] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [creditCardOpen, setCreditCardOpen] = useState(false);
+  const [creditLimit, setCreditLimit] = useState('');
+  const [creditAvailable, setCreditAvailable] = useState('');
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
   const [movementOpen, setMovementOpen] = useState(false);
   const [editingMovementId, setEditingMovementId] = useState<number | null>(null);
@@ -418,10 +421,21 @@ export default function FinanceApp() {
             <Text style={styles.eyebrow}>{groups.find(group => group.id === currentAccount.group_id)?.name}</Text>
             <Text style={styles.pageTitle}>{currentAccount.name}</Text>
             <View style={styles.summary}>
-              <Text style={styles.summaryLabel}>SALDO ATTUALE</Text>
-              <Text style={styles.summaryValue}>{euro(currentAccount.balance_cents)}</Text>
-              <Text style={styles.summaryHint}>Saldo iniziale {euro(currentAccount.opening_cents)}</Text>
+              <Text style={styles.summaryLabel}>{currentAccount.credit_limit_cents === null ? 'SALDO ATTUALE' : 'CREDITO RESIDUO'}</Text>
+              <Text style={styles.summaryValue}>{euro(currentAccount.balance_cents + (currentAccount.credit_limit_cents ?? 0))}</Text>
+              {currentAccount.credit_limit_cents !== null && <Text style={styles.summaryHint}>
+                Plafond {euro(currentAccount.credit_limit_cents)} · Usato {euro(Math.max(0, -currentAccount.balance_cents))}
+              </Text>}
             </View>
+            <Pressable accessibilityRole="button" style={styles.backButton} onPress={() => {
+              const limit = currentAccount.credit_limit_cents;
+              const inputAmount = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
+              setCreditLimit(limit === null ? '' : inputAmount(limit));
+              setCreditAvailable(limit === null ? '' : inputAmount(limit + currentAccount.balance_cents));
+              setCreditCardOpen(true);
+            }}>
+              <Text style={styles.back}>{currentAccount.credit_limit_cents === null ? 'Imposta come carta di credito' : 'Aggiorna plafond e residuo'} ›</Text>
+            </Pressable>
             <SectionHeading title="Registra" />
             <View style={styles.quickActions}>
               <QuickAction label="Uscita" symbol="−" onPress={() => openMovement('expense', currentAccount.id)} />
@@ -541,6 +555,20 @@ export default function FinanceApp() {
       </View>}
     </KeyboardAvoidingView>
 
+    <Modal visible={creditCardOpen && !!currentAccount} animationType="slide" onRequestClose={() => setCreditCardOpen(false)}>
+      <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
+        <FormHeader title="Carta di credito" onClose={() => setCreditCardOpen(false)}
+          disabled={busy || !creditLimit.trim() || !creditAvailable.trim()} onSave={() => run(async () => {
+            if (!currentAccount) return;
+            await syncCreditCard(db, currentAccount.id, parseCents(creditLimit), parseSignedCents(creditAvailable));
+          }, () => setCreditCardOpen(false))} />
+        <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+          <Field label="Plafond totale (€)" value={creditLimit} onChangeText={setCreditLimit} numeric placeholder="Es. 3000,00" />
+          <Field label="Credito residuo (€)" value={creditAvailable} onChangeText={setCreditAvailable} signed placeholder="Es. 2738,61" />
+          <Text style={styles.fieldHint}>Inserisci il residuo mostrato dall’app della carta per allineare il saldo.</Text>
+        </ScrollView>
+      </SafeAreaView></SafeAreaProvider>
+    </Modal>
     <Modal visible={importOpen} animationType="slide" onRequestClose={() => setImportOpen(false)}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
         <FormHeader title="Importa dati iniziali" saveLabel="Importa" onClose={() => setImportOpen(false)}

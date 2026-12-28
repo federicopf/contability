@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 export type AccountGroup = { id: number; name: string };
-export type Account = { id: number; name: string; group_id: number | null; label: string; opening_cents: number; balance_cents: number };
+export type Account = { id: number; name: string; group_id: number | null; label: string; opening_cents: number; balance_cents: number; credit_limit_cents: number | null };
 export type Movement = {
   id: number;
   kind: 'income' | 'expense' | 'transfer';
@@ -112,6 +112,7 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
       group_id INTEGER REFERENCES account_groups(id),
       opening_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_cents >= 0),
       opening_debt_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_debt_cents >= 0),
+      credit_limit_cents INTEGER CHECK (credit_limit_cents > 0),
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       closed_at TEXT,
       UNIQUE (group_id, name)
@@ -167,6 +168,9 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
     );
   `);
   const accountColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(accounts)');
+  if (!accountColumns.some(column => column.name === 'credit_limit_cents')) {
+    await db.execAsync('ALTER TABLE accounts ADD COLUMN credit_limit_cents INTEGER CHECK (credit_limit_cents > 0)');
+  }
   if (!accountColumns.some(column => column.name === 'group_id')) {
     await db.execAsync('ALTER TABLE accounts ADD COLUMN group_id INTEGER REFERENCES account_groups(id)');
   }
@@ -196,7 +200,7 @@ export async function addAccountGroup(db: SQLiteDatabase, name: string, subName:
 
 export async function loadAccounts(db: SQLiteDatabase): Promise<Account[]> {
   return db.getAllAsync<Account>(`
-    SELECT a.id, a.name, a.group_id, COALESCE(g.name || ' - ', '') || a.name AS label,
+    SELECT a.id, a.name, a.group_id, a.credit_limit_cents, COALESCE(g.name || ' - ', '') || a.name AS label,
       a.opening_cents - a.opening_debt_cents AS opening_cents,
       a.opening_cents - a.opening_debt_cents + COALESCE(SUM(CASE WHEN m.to_account_id = a.id THEN m.amount_cents ELSE 0 END), 0)
       - COALESCE(SUM(CASE WHEN m.from_account_id = a.id THEN m.amount_cents ELSE 0 END), 0) AS balance_cents
@@ -205,6 +209,23 @@ export async function loadAccounts(db: SQLiteDatabase): Promise<Account[]> {
     WHERE a.closed_at IS NULL
     GROUP BY a.id ORDER BY a.name COLLATE NOCASE
   `);
+}
+
+export async function syncCreditCard(db: SQLiteDatabase, id: number, limit: number, available: number): Promise<void> {
+  if (!Number.isSafeInteger(limit) || limit <= 0 || !Number.isSafeInteger(available)) {
+    throw new Error('Controlla il plafond e il credito residuo.');
+  }
+  await db.withTransactionAsync(async () => {
+    const account = (await loadAccounts(db)).find(item => item.id === id);
+    if (!account) throw new Error('Sottoconto non disponibile.');
+    const targetBalance = available - limit;
+    const opening = targetBalance - (account.balance_cents - account.opening_cents);
+    if (!Number.isSafeInteger(targetBalance) || !Number.isSafeInteger(opening)) throw new Error('Importo non valido.');
+    await db.runAsync(
+      'UPDATE accounts SET credit_limit_cents = ?, opening_cents = ?, opening_debt_cents = ? WHERE id = ?',
+      limit, Math.max(0, opening), Math.max(0, -opening), id,
+    );
+  });
 }
 
 export async function loadMovements(db: SQLiteDatabase): Promise<Movement[]> {
