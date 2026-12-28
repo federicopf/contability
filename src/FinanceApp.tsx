@@ -9,7 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useSQLiteContext } from 'expo-sqlite';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
-  Account, AccountGroup, Frequency, Movement, Obligation, Recurrence, addAccount, addAccountGroup, addMovement, addRecurrence, closeAccount,
+  Account, AccountGroup, AccountType, Frequency, Movement, Obligation, Recurrence, addAccount, addAccountGroup, addMovement, addRecurrence, closeAccount,
   confirmRecurrence, deleteMovement, loadAccounts, loadMovements, loadObligations, loadRecurrences, parseCents, parseSignedCents,
   loadAccountGroups, nextDue, setRecurrenceActive, syncCreditCard, today, updateMovement, updateRecurrence, wipeAllData,
 } from './db';
@@ -140,7 +140,7 @@ export default function FinanceApp() {
   const [groupId, setGroupId] = useState<number | null>(null);
   const [subName, setSubName] = useState('');
   const openAccountForm = (parent: number | null = null) => {
-    setAccountType('standard');
+    setAccountType('debit');
     setCreditLimit('');
     setCreditAvailable('');
     setGroupId(parent);
@@ -152,7 +152,7 @@ export default function FinanceApp() {
   const [opening, setOpening] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [creditCardOpen, setCreditCardOpen] = useState(false);
-  const [accountType, setAccountType] = useState<'standard' | 'credit'>('standard');
+  const [accountType, setAccountType] = useState<AccountType>('debit');
   const [creditLimit, setCreditLimit] = useState('');
   const [creditAvailable, setCreditAvailable] = useState('');
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
@@ -425,7 +425,7 @@ export default function FinanceApp() {
             <Text style={styles.eyebrow}>{groups.find(group => group.id === currentAccount.group_id)?.name}</Text>
             <Text style={styles.pageTitle}>{currentAccount.name}</Text>
             <View style={styles.summary}>
-              <Text style={styles.summaryLabel}>{currentAccount.credit_limit_cents === null ? 'SALDO ATTUALE' : 'CREDITO RESIDUO'}</Text>
+              <Text style={styles.summaryLabel}>{currentAccount.type === 'cash' ? 'CONTANTI' : currentAccount.type === 'credit' ? 'CREDITO RESIDUO' : 'SALDO ATTUALE'}</Text>
               <Text style={styles.summaryValue}>{euro(currentAccount.balance_cents + (currentAccount.credit_limit_cents ?? 0))}</Text>
               {currentAccount.credit_limit_cents !== null && <Text style={styles.summaryHint}>
                 Plafond {euro(currentAccount.credit_limit_cents)} · Usato {euro(Math.max(0, -currentAccount.balance_cents))}
@@ -691,8 +691,8 @@ export default function FinanceApp() {
               const limit = accountType === 'credit' ? parseCents(creditLimit) : null;
               const balance = limit === null ? parseSignedCents(opening.trim() || '0') : parseSignedCents(creditAvailable) - limit;
               return groupId === null
-                ? addAccountGroup(db, accountName, subName, balance, limit)
-                : addAccount(db, subName, balance, groupId, limit);
+                ? addAccountGroup(db, accountName, subName, balance, limit, accountType === 'cash')
+                : addAccount(db, subName, balance, groupId, limit, accountType === 'cash');
             },
             () => { setAccountOpen(false); changeTab('accounts'); },
           )} />
@@ -702,7 +702,7 @@ export default function FinanceApp() {
             onChangeText={setSubName} placeholder="Es. Risparmio" />
           <Text style={styles.label}>Tipo di sottoconto</Text>
           <Choices value={accountType} onChange={setAccountType} choices={[
-            { value: 'standard', label: 'Standard' }, { value: 'credit', label: 'Carta di credito' },
+            { value: 'debit', label: 'Debito' }, { value: 'credit', label: 'Credito' }, { value: 'cash', label: 'Contanti' },
           ]} />
           {accountType === 'credit' ? <>
             <Field label="Plafond totale (€)" value={creditLimit} onChangeText={setCreditLimit} numeric placeholder="0,00" />

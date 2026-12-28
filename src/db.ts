@@ -1,7 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 export type AccountGroup = { id: number; name: string };
-export type Account = { id: number; name: string; group_id: number | null; label: string; opening_cents: number; balance_cents: number; credit_limit_cents: number | null };
+export type AccountType = 'debit' | 'credit' | 'cash';
+export type Account = { id: number; name: string; group_id: number | null; label: string; opening_cents: number; balance_cents: number; credit_limit_cents: number | null; type: AccountType };
 export type Movement = {
   id: number;
   kind: 'income' | 'expense' | 'transfer';
@@ -113,6 +114,7 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
       opening_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_cents >= 0),
       opening_debt_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_debt_cents >= 0),
       credit_limit_cents INTEGER CHECK (credit_limit_cents > 0),
+      is_cash INTEGER NOT NULL DEFAULT 0 CHECK (is_cash IN (0, 1) AND (is_cash = 0 OR credit_limit_cents IS NULL)),
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       closed_at TEXT,
       UNIQUE (group_id, name)
@@ -171,6 +173,9 @@ export async function initialize(db: SQLiteDatabase): Promise<void> {
   if (!accountColumns.some(column => column.name === 'credit_limit_cents')) {
     await db.execAsync('ALTER TABLE accounts ADD COLUMN credit_limit_cents INTEGER CHECK (credit_limit_cents > 0)');
   }
+  if (!accountColumns.some(column => column.name === 'is_cash')) {
+    await db.execAsync('ALTER TABLE accounts ADD COLUMN is_cash INTEGER NOT NULL DEFAULT 0 CHECK (is_cash IN (0, 1) AND (is_cash = 0 OR credit_limit_cents IS NULL))');
+  }
   if (!accountColumns.some(column => column.name === 'group_id')) {
     await db.execAsync('ALTER TABLE accounts ADD COLUMN group_id INTEGER REFERENCES account_groups(id)');
   }
@@ -190,17 +195,18 @@ export function loadAccountGroups(db: SQLiteDatabase): Promise<AccountGroup[]> {
   return db.getAllAsync<AccountGroup>('SELECT id, name FROM account_groups ORDER BY name');
 }
 
-export async function addAccountGroup(db: SQLiteDatabase, name: string, subName: string, opening: number, creditLimit: number | null = null): Promise<void> {
+export async function addAccountGroup(db: SQLiteDatabase, name: string, subName: string, opening: number, creditLimit: number | null = null, isCash = false): Promise<void> {
   if (!name.trim()) throw new Error('Inserisci il nome del conto.');
   await db.withTransactionAsync(async () => {
     const result = await db.runAsync('INSERT INTO account_groups (name) VALUES (?)', name.trim());
-    await addAccount(db, subName, opening, result.lastInsertRowId, creditLimit);
+    await addAccount(db, subName, opening, result.lastInsertRowId, creditLimit, isCash);
   });
 }
 
 export async function loadAccounts(db: SQLiteDatabase): Promise<Account[]> {
   return db.getAllAsync<Account>(`
     SELECT a.id, a.name, a.group_id, a.credit_limit_cents, COALESCE(g.name || ' - ', '') || a.name AS label,
+      CASE WHEN a.credit_limit_cents IS NOT NULL THEN 'credit' WHEN a.is_cash = 1 THEN 'cash' ELSE 'debit' END AS type,
       a.opening_cents - a.opening_debt_cents AS opening_cents,
       a.opening_cents - a.opening_debt_cents + COALESCE(SUM(CASE WHEN m.to_account_id = a.id THEN m.amount_cents ELSE 0 END), 0)
       - COALESCE(SUM(CASE WHEN m.from_account_id = a.id THEN m.amount_cents ELSE 0 END), 0) AS balance_cents
@@ -433,12 +439,12 @@ export async function wipeAllData(db: SQLiteDatabase): Promise<void> {
   });
 }
 
-export async function addAccount(db: SQLiteDatabase, name: string, openingCents: number, groupId: number | null = null, creditLimit: number | null = null): Promise<void> {
+export async function addAccount(db: SQLiteDatabase, name: string, openingCents: number, groupId: number | null = null, creditLimit: number | null = null, isCash = false): Promise<void> {
   if (!name.trim()) throw new Error('Inserisci il nome del conto.');
   if (!Number.isSafeInteger(openingCents)) throw new Error('Inserisci un saldo iniziale valido.');
   await db.runAsync(
-    'INSERT INTO accounts (name, opening_cents, opening_debt_cents, group_id, credit_limit_cents) VALUES (?, ?, ?, ?, ?)',
-    name.trim(), Math.max(0, openingCents), Math.max(0, -openingCents), groupId, creditLimit,
+    'INSERT INTO accounts (name, opening_cents, opening_debt_cents, group_id, credit_limit_cents, is_cash) VALUES (?, ?, ?, ?, ?, ?)',
+    name.trim(), Math.max(0, openingCents), Math.max(0, -openingCents), groupId, creditLimit, isCash ? 1 : 0,
   );
 }
 

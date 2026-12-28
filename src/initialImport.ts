@@ -18,14 +18,18 @@ export async function importInitialData(db: SQLiteDatabase, input: string): Prom
     for (const [index, row] of rows.entries()) {
       try {
         const [type, name, detail, amount, date] = row;
-        if (type === 'CONTO' && row.length === 4 && name && detail) {
+        const standard = (type === 'CONTO' || type === 'CONTANTI') && row.length === 4;
+        const card = type === 'CARTA' && row.length === 5;
+        if ((standard || card) && name && detail) {
           let groupId = groups.get(name);
           if (groupId === undefined) {
             const result = await db.runAsync('INSERT INTO account_groups (name) VALUES (?)', name);
             groupId = result.lastInsertRowId;
             groups.set(name, groupId);
           }
-          await addAccount(db, detail, parseSignedCents(amount), groupId);
+          const limit = card ? parseCents(amount) : null;
+          const balance = limit === null ? parseSignedCents(amount) : parseSignedCents(date) - limit;
+          await addAccount(db, detail, balance, groupId, limit, type === 'CONTANTI');
         } else if (type === 'CREDITO' && row.length === 3 && name) {
           await db.runAsync(
             "INSERT INTO obligations (kind, person, amount_cents, date) VALUES ('credit', ?, ?, ?)",
