@@ -190,11 +190,11 @@ export function loadAccountGroups(db: SQLiteDatabase): Promise<AccountGroup[]> {
   return db.getAllAsync<AccountGroup>('SELECT id, name FROM account_groups ORDER BY name');
 }
 
-export async function addAccountGroup(db: SQLiteDatabase, name: string, subName: string, opening: number): Promise<void> {
+export async function addAccountGroup(db: SQLiteDatabase, name: string, subName: string, opening: number, creditLimit: number | null = null): Promise<void> {
   if (!name.trim()) throw new Error('Inserisci il nome del conto.');
   await db.withTransactionAsync(async () => {
     const result = await db.runAsync('INSERT INTO account_groups (name) VALUES (?)', name.trim());
-    await addAccount(db, subName, opening, result.lastInsertRowId);
+    await addAccount(db, subName, opening, result.lastInsertRowId, creditLimit);
   });
 }
 
@@ -218,6 +218,7 @@ export async function syncCreditCard(db: SQLiteDatabase, id: number, limit: numb
   await db.withTransactionAsync(async () => {
     const account = (await loadAccounts(db)).find(item => item.id === id);
     if (!account) throw new Error('Sottoconto non disponibile.');
+    if (account.credit_limit_cents === null) throw new Error('Il sottoconto non è una carta di credito.');
     const targetBalance = available - limit;
     const opening = targetBalance - (account.balance_cents - account.opening_cents);
     if (!Number.isSafeInteger(targetBalance) || !Number.isSafeInteger(opening)) throw new Error('Importo non valido.');
@@ -432,12 +433,12 @@ export async function wipeAllData(db: SQLiteDatabase): Promise<void> {
   });
 }
 
-export async function addAccount(db: SQLiteDatabase, name: string, openingCents: number, groupId: number | null = null): Promise<void> {
+export async function addAccount(db: SQLiteDatabase, name: string, openingCents: number, groupId: number | null = null, creditLimit: number | null = null): Promise<void> {
   if (!name.trim()) throw new Error('Inserisci il nome del conto.');
   if (!Number.isSafeInteger(openingCents)) throw new Error('Inserisci un saldo iniziale valido.');
   await db.runAsync(
-    'INSERT INTO accounts (name, opening_cents, opening_debt_cents, group_id) VALUES (?, ?, ?, ?)',
-    name.trim(), Math.max(0, openingCents), Math.max(0, -openingCents), groupId,
+    'INSERT INTO accounts (name, opening_cents, opening_debt_cents, group_id, credit_limit_cents) VALUES (?, ?, ?, ?, ?)',
+    name.trim(), Math.max(0, openingCents), Math.max(0, -openingCents), groupId, creditLimit,
   );
 }
 

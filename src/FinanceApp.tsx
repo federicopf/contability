@@ -140,6 +140,9 @@ export default function FinanceApp() {
   const [groupId, setGroupId] = useState<number | null>(null);
   const [subName, setSubName] = useState('');
   const openAccountForm = (parent: number | null = null) => {
+    setAccountType('standard');
+    setCreditLimit('');
+    setCreditAvailable('');
     setGroupId(parent);
     setAccountName('');
     setSubName(parent === null ? 'Saldo' : '');
@@ -149,6 +152,7 @@ export default function FinanceApp() {
   const [opening, setOpening] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [creditCardOpen, setCreditCardOpen] = useState(false);
+  const [accountType, setAccountType] = useState<'standard' | 'credit'>('standard');
   const [creditLimit, setCreditLimit] = useState('');
   const [creditAvailable, setCreditAvailable] = useState('');
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
@@ -427,15 +431,6 @@ export default function FinanceApp() {
                 Plafond {euro(currentAccount.credit_limit_cents)} · Usato {euro(Math.max(0, -currentAccount.balance_cents))}
               </Text>}
             </View>
-            <Pressable accessibilityRole="button" style={styles.backButton} onPress={() => {
-              const limit = currentAccount.credit_limit_cents;
-              const inputAmount = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
-              setCreditLimit(limit === null ? '' : inputAmount(limit));
-              setCreditAvailable(limit === null ? '' : inputAmount(limit + currentAccount.balance_cents));
-              setCreditCardOpen(true);
-            }}>
-              <Text style={styles.back}>{currentAccount.credit_limit_cents === null ? 'Imposta come carta di credito' : 'Aggiorna plafond e residuo'} ›</Text>
-            </Pressable>
             <SectionHeading title="Registra" />
             <View style={styles.quickActions}>
               <QuickAction label="Uscita" symbol="−" onPress={() => openMovement('expense', currentAccount.id)} />
@@ -465,6 +460,18 @@ export default function FinanceApp() {
                 <Text style={styles.rowChevron}>›</Text>
               </Pressable>)}
             <SectionHeading title="Gestione conto" />
+            {currentAccount.credit_limit_cents !== null && <Pressable accessibilityRole="button"
+              style={styles.row} onPress={() => {
+                const limit = currentAccount.credit_limit_cents;
+                if (limit === null) return;
+                const inputAmount = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
+                setCreditLimit(inputAmount(limit));
+                setCreditAvailable(inputAmount(limit + currentAccount.balance_cents));
+                setCreditCardOpen(true);
+              }}>
+              <Text style={[styles.rowMain, styles.rowTitle]}>Correggi plafond e residuo</Text>
+              <Text style={styles.rowChevron}>›</Text>
+            </Pressable>}
             <Pressable style={styles.deleteEntry} accessibilityRole="button" onPress={() => {
               setDeleteTargetId(null);
               setDeleteOpen(true);
@@ -681,8 +688,11 @@ export default function FinanceApp() {
           onClose={() => setAccountOpen(false)} disabled={busy}
           onSave={() => run(
             () => {
-              const balance = parseSignedCents(opening.trim() || '0');
-              return groupId === null ? addAccountGroup(db, accountName, subName, balance) : addAccount(db, subName, balance, groupId);
+              const limit = accountType === 'credit' ? parseCents(creditLimit) : null;
+              const balance = limit === null ? parseSignedCents(opening.trim() || '0') : parseSignedCents(creditAvailable) - limit;
+              return groupId === null
+                ? addAccountGroup(db, accountName, subName, balance, limit)
+                : addAccount(db, subName, balance, groupId, limit);
             },
             () => { setAccountOpen(false); changeTab('accounts'); },
           )} />
@@ -690,8 +700,14 @@ export default function FinanceApp() {
           {groupId === null && <Field label="Nome del conto" value={accountName} onChangeText={setAccountName} placeholder="Es. Intesa" />}
           <Field label={groupId === null ? 'Nome del primo sottoconto' : 'Nome del sottoconto'} value={subName}
             onChangeText={setSubName} placeholder="Es. Risparmio" />
-          <Field label="Saldo iniziale (€)" value={opening} onChangeText={setOpening} signed placeholder="0,00" />
-          <Text style={styles.fieldHint}>Lascia vuoto per zero. Per un debito scrivi, ad esempio, -100,00.</Text>
+          <Text style={styles.label}>Tipo di sottoconto</Text>
+          <Choices value={accountType} onChange={setAccountType} choices={[
+            { value: 'standard', label: 'Standard' }, { value: 'credit', label: 'Carta di credito' },
+          ]} />
+          {accountType === 'credit' ? <>
+            <Field label="Plafond totale (€)" value={creditLimit} onChangeText={setCreditLimit} numeric placeholder="0,00" />
+            <Field label="Credito residuo (€)" value={creditAvailable} onChangeText={setCreditAvailable} signed placeholder="0,00" />
+          </> : <Field label="Saldo iniziale (€)" value={opening} onChangeText={setOpening} signed placeholder="0,00" />}
         </ScrollView>
       </SafeAreaView></SafeAreaProvider>
     </Modal>
