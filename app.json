@@ -2,7 +2,7 @@
   "expo": {
     "name": "Contability",
     "slug": "contability",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -11,7 +11,7 @@
     },
     "android": {
       "package": "com.fgermani.contability",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#1E5B4B",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -36,6 +36,9 @@
       "url": "https://u.expo.dev/97626148-81db-4f82-9475-bc47605afc72",
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
-    }
+    },
+    "plugins": [
+      "expo-sharing"
+    ]
   }
 }
