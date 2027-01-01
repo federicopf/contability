@@ -1,4 +1,4 @@
-import { FormHeader } from './components/FormHeader';
+import { StepForm, useFormSteps } from './components/StepForm';
 import { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -45,6 +45,7 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
 }) {
   const db = useSQLiteContext();
   const [busy, setBusy] = useState(false);
+  const formSteps = useFormSteps();
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -84,6 +85,7 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
     setKind(nextKind);
     setPerson(''); setAmount(''); setDescription(''); setDate(today());
     setHasDueDate(false); setDueDate(today()); setLinkAccount(false); setAccountId(null);
+    formSteps.reset();
     setFormOpen(true);
   };
   const openEdit = (item: Obligation) => {
@@ -95,6 +97,7 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
     setDate(item.date);
     setHasDueDate(item.due_date !== null);
     setDueDate(item.due_date ?? today());
+    formSteps.reset();
     setFormOpen(true);
   };
   const openDetails = async (item: Obligation) => {
@@ -107,6 +110,7 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
     if (!selected) return;
     setPaymentAmount((selected.remaining_cents / 100).toFixed(2).replace('.', ','));
     setPaymentDate(today()); setPaymentLinkAccount(false); setPaymentAccountId(null);
+    formSteps.reset();
     setPaymentOpen(true);
   };
   const reloadPayments = async () => {
@@ -155,9 +159,9 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
     {settled.length > 0 && <><View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Saldati</Text>
       <Text style={styles.count}>{settled.length}</Text></View>{settled.map(obligationCard)}</>}
 
-    <Modal visible={formOpen} animationType="slide" onRequestClose={() => setFormOpen(false)}>
+    <Modal visible={formOpen} animationType="slide" onRequestClose={() => formSteps.back(() => setFormOpen(false))}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <FormHeader title={editingId === null ? 'Nuovo debito o credito' : 'Modifica voce'}
+        <StepForm flow={formSteps} title={editingId === null ? 'Nuovo debito o credito' : 'Modifica voce'}
           onClose={() => setFormOpen(false)} disabled={busy}
           onSave={() => run(async () => {
             if (editingId === null) {
@@ -167,30 +171,33 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
             } else {
               await updateObligation(db, editingId, person, parseCents(amount), description, date, hasDueDate ? dueDate : null);
             }
-          }, () => setFormOpen(false))} />
-        <ScrollView style={styles.grow} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-          {editingId === null ? <><Text style={styles.label}>Chi deve restituire i soldi?</Text>
-          <View style={styles.choiceRow}>
-            <Pressable style={[styles.choice, kind === 'credit' && styles.creditChoice]} onPress={() => setKind('credit')}>
-              <Text style={[styles.choiceText, kind === 'credit' && styles.creditChoiceText]}>Mi devono</Text></Pressable>
-            <Pressable style={[styles.choice, kind === 'debt' && styles.debtChoice]} onPress={() => setKind('debt')}>
-              <Text style={[styles.choiceText, kind === 'debt' && styles.debtChoiceText]}>Devo io</Text></Pressable>
-          </View></> : <Text style={styles.formType}>{kind === 'credit' ? 'Credito · Ti devono dei soldi' : 'Debito · Devi restituire dei soldi'}</Text>}
-          <TextField label="Persona" value={person} onChange={setPerson} placeholder="Es. Luca" />
-          <TextField label="Importo totale (€)" value={amount} onChange={setAmount} placeholder="0,00" numeric />
-          <TextField label="Motivo (facoltativo)" value={description} onChange={setDescription} placeholder="Es. Prestito per il viaggio" />
-          <DateField label="Data" value={date} onChange={setDate} />
-          <ToggleRow label="Ha una scadenza" hint="Aggiungi una data entro cui saldare"
-            value={hasDueDate} onPress={() => setHasDueDate(!hasDueDate)} />
-          {hasDueDate && <DateField label="Scadenza" value={dueDate} onChange={setDueDate} />}
-          {editingId === null && <><ToggleRow label="Registra sul conto" hint={kind === 'credit'
-            ? 'Scala il prestito dal conto scelto' : 'Aggiungi il prestito al conto scelto'}
-            value={linkAccount} onPress={() => { setLinkAccount(!linkAccount); setAccountId(null); }} />
-          {linkAccount && <SelectField label="Conto" value={accountId} options={accountChoices} onChange={setAccountId} />}
-          <Text style={styles.note}>Se non scegli un conto, terrai traccia del debito o credito senza modificare i saldi.</Text></>}
-          {editingId !== null && selected?.initial_account_name &&
-            <Text style={styles.note}>Movimento iniziale collegato a {selected.initial_account_name}. Le modifiche all'importo aggiornano anche il saldo del conto.</Text>}
-        </ScrollView>
+          }, () => setFormOpen(false))} steps={[
+          { title: 'Persona e importo', ready: !!(person.trim() && amount.trim()), content: <>
+            {editingId === null ? <><Text style={styles.label}>Chi deve restituire i soldi?</Text>
+            <View style={styles.choiceRow}>
+              <Pressable style={[styles.choice, kind === 'credit' && styles.creditChoice]} onPress={() => setKind('credit')}>
+                <Text style={[styles.choiceText, kind === 'credit' && styles.creditChoiceText]}>Mi devono</Text></Pressable>
+              <Pressable style={[styles.choice, kind === 'debt' && styles.debtChoice]} onPress={() => setKind('debt')}>
+                <Text style={[styles.choiceText, kind === 'debt' && styles.debtChoiceText]}>Devo io</Text></Pressable>
+            </View></> : <Text style={styles.formType}>{kind === 'credit' ? 'Credito · Ti devono dei soldi' : 'Debito · Devi restituire dei soldi'}</Text>}
+            <TextField label="Persona" value={person} onChange={setPerson} placeholder="Es. Luca" />
+            <TextField label="Importo totale (€)" value={amount} onChange={setAmount} placeholder="0,00" numeric />
+            <TextField label="Motivo (facoltativo)" value={description} onChange={setDescription} placeholder="Es. Prestito per il viaggio" />
+          </> },
+          { title: 'Date e sottoconto', ready: editingId !== null || !linkAccount || accountId !== null, content: <>
+            <DateField label="Data" value={date} onChange={setDate} />
+            <ToggleRow label="Ha una scadenza" hint="Aggiungi una data entro cui saldare"
+              value={hasDueDate} onPress={() => setHasDueDate(!hasDueDate)} />
+            {hasDueDate && <DateField label="Scadenza" value={dueDate} onChange={setDueDate} />}
+            {editingId === null && <><ToggleRow label="Registra sul conto" hint={kind === 'credit'
+              ? 'Scala il prestito dal conto scelto' : 'Aggiungi il prestito al conto scelto'}
+              value={linkAccount} onPress={() => { setLinkAccount(!linkAccount); setAccountId(null); }} />
+            {linkAccount && <SelectField label="Conto" value={accountId} options={accountChoices} onChange={setAccountId} />}
+            <Text style={styles.note}>Se non scegli un conto, terrai traccia del debito o credito senza modificare i saldi.</Text></>}
+            {editingId !== null && selected?.initial_account_name &&
+              <Text style={styles.note}>Movimento iniziale collegato a {selected.initial_account_name}. Le modifiche all'importo aggiornano anche il saldo del conto.</Text>}
+          </> },
+        ]} />
       </SafeAreaView></SafeAreaProvider>
     </Modal>
 
@@ -240,27 +247,29 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
       </SafeAreaView></SafeAreaProvider>
     </Modal>
 
-    <Modal visible={paymentOpen} animationType="slide" onRequestClose={() => setPaymentOpen(false)}>
+    <Modal visible={paymentOpen} animationType="slide" onRequestClose={() => formSteps.back(() => setPaymentOpen(false))}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <FormHeader title="Registra rimborso"
+        {selected && <StepForm flow={formSteps} title="Registra rimborso"
           onClose={() => setPaymentOpen(false)} disabled={busy || !selected}
           onSave={() => run(async () => {
             if (!selected) return;
             if (paymentLinkAccount && paymentAccountId === null) throw new Error('Scegli il conto.');
             await payObligation(db, selected.id, parseCents(paymentAmount), paymentDate,
               paymentLinkAccount ? paymentAccountId : null);
-          }, async () => { await reloadPayments(); setPaymentOpen(false); })} />
-        {selected && <><ScrollView style={styles.grow} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-          <View style={styles.remainingBanner}><Text style={styles.remainingLabel}>ANCORA DA SALDARE</Text>
-            <Text style={styles.remainingAmount}>{euro(selected.remaining_cents)}</Text></View>
-          <TextField label="Importo rimborsato (€)" value={paymentAmount} onChange={setPaymentAmount} numeric placeholder="0,00" />
-          <DateField label="Data del rimborso" value={paymentDate} onChange={setPaymentDate} />
-          <ToggleRow label="Registra sul conto" hint={selected.kind === 'credit'
-            ? 'Aggiungi l’incasso al conto scelto' : 'Scala il pagamento dal conto scelto'}
-            value={paymentLinkAccount} onPress={() => { setPaymentLinkAccount(!paymentLinkAccount); setPaymentAccountId(null); }} />
-          {paymentLinkAccount && <SelectField label="Conto" value={paymentAccountId} options={accountChoices} onChange={setPaymentAccountId} />}
-        </ScrollView>
-        </>}
+          }, async () => { await reloadPayments(); setPaymentOpen(false); })} steps={[
+          { title: 'Importo e data', ready: !!paymentAmount.trim(), content: <>
+            <View style={styles.remainingBanner}><Text style={styles.remainingLabel}>ANCORA DA SALDARE</Text>
+              <Text style={styles.remainingAmount}>{euro(selected.remaining_cents)}</Text></View>
+            <TextField label="Importo rimborsato (€)" value={paymentAmount} onChange={setPaymentAmount} numeric placeholder="0,00" />
+            <DateField label="Data del rimborso" value={paymentDate} onChange={setPaymentDate} />
+          </> },
+          { title: 'Sottoconto del rimborso', ready: !paymentLinkAccount || paymentAccountId !== null, content: <>
+            <ToggleRow label="Registra sul conto" hint={selected.kind === 'credit'
+              ? 'Aggiungi l’incasso al conto scelto' : 'Scala il pagamento dal conto scelto'}
+              value={paymentLinkAccount} onPress={() => { setPaymentLinkAccount(!paymentLinkAccount); setPaymentAccountId(null); }} />
+            {paymentLinkAccount && <SelectField label="Conto" value={paymentAccountId} options={accountChoices} onChange={setPaymentAccountId} />}
+          </> },
+        ]} />}
       </SafeAreaView></SafeAreaProvider>
     </Modal>
   </>;

@@ -1,3 +1,4 @@
+import { StepForm, useFormSteps } from './components/StepForm';
 import { FormHeader } from './components/FormHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -117,6 +118,7 @@ export default function FinanceApp() {
   const [arrivalDate, setArrivalDate] = useState(today);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const formSteps = useFormSteps();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
   const [historyAccount, setHistoryAccount] = useState(0);
@@ -159,6 +161,7 @@ export default function FinanceApp() {
     setAccountName('');
     setSubName(parent === null ? 'Saldo' : '');
     setOpening('');
+    formSteps.reset();
     setAccountOpen(true);
   };
   const [opening, setOpening] = useState('');
@@ -200,6 +203,7 @@ export default function FinanceApp() {
     setDescription('');
     setFromId(accountId ?? null);
     setToId(movementKind === 'transfer' ? null : accountId ?? null);
+    formSteps.reset();
     setMovementOpen(true);
   };
 
@@ -211,10 +215,12 @@ export default function FinanceApp() {
     setDescription(item.description);
     setFromId(item.from_account_id);
     setToId(item.to_account_id);
+    formSteps.reset();
     setMovementOpen(true);
   };
 
   const openRecurrence = (accountId: number | null = null) => {
+    formSteps.reset();
     setRecurrenceMode('form');
     setEditingRecurrenceId(null);
     setRecDescription('');
@@ -226,6 +232,7 @@ export default function FinanceApp() {
   };
 
   const editRecurrence = (item: Recurrence) => {
+    formSteps.reset();
     setRecurrenceMode('form');
     setEditingRecurrenceId(item.id);
     setRecDescription(item.description);
@@ -554,6 +561,7 @@ export default function FinanceApp() {
                 const inputAmount = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
                 setCreditLimit(inputAmount(limit));
                 setCreditAvailable(inputAmount(limit + currentAccount.balance_cents));
+                formSteps.reset();
                 setCreditCardOpen(true);
               }}>
               <Text style={[styles.rowMain, styles.rowTitle]}>Correggi plafond e residuo</Text>
@@ -726,18 +734,21 @@ export default function FinanceApp() {
         </ScrollView>
       </SafeAreaView></SafeAreaProvider>}
     </Modal>
-    <Modal visible={creditCardOpen && !!currentAccount} animationType="slide" onRequestClose={() => setCreditCardOpen(false)}>
+    <Modal visible={creditCardOpen && !!currentAccount} animationType="slide" onRequestClose={() => formSteps.back(() => setCreditCardOpen(false))}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <FormHeader title="Carta di credito" onClose={() => setCreditCardOpen(false)}
-          disabled={busy || !creditLimit.trim() || !creditAvailable.trim()} onSave={() => run(async () => {
+        <StepForm flow={formSteps} title="Carta di credito" onClose={() => setCreditCardOpen(false)}
+          disabled={busy} onSave={() => run(async () => {
             if (!currentAccount) return;
             await syncCreditCard(db, currentAccount.id, parseCents(creditLimit), parseSignedCents(creditAvailable));
-          }, () => setCreditCardOpen(false))} />
-        <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-          <Field label="Plafond totale (€)" value={creditLimit} onChangeText={setCreditLimit} numeric placeholder="Es. 3000,00" />
-          <Field label="Credito residuo (€)" value={creditAvailable} onChangeText={setCreditAvailable} signed placeholder="Es. 2738,61" />
-          <Text style={styles.fieldHint}>Inserisci il residuo mostrato dall’app della carta per allineare il saldo.</Text>
-        </ScrollView>
+          }, () => setCreditCardOpen(false))} steps={[
+          { title: 'Limite della carta', ready: !!creditLimit.trim(), content: <>
+            <Field label="Plafond totale (€)" value={creditLimit} onChangeText={setCreditLimit} numeric placeholder="Es. 3000,00" />
+          </> },
+          { title: 'Credito disponibile', ready: !!creditAvailable.trim(), content: <>
+            <Field label="Credito residuo (€)" value={creditAvailable} onChangeText={setCreditAvailable} signed placeholder="Es. 2738,61" />
+            <Text style={styles.fieldHint}>Inserisci il residuo mostrato dall’app della carta per allineare il saldo.</Text>
+          </> },
+        ]} />
       </SafeAreaView></SafeAreaProvider>
     </Modal>
     <Modal visible={importOpen} animationType="slide" onRequestClose={() => setImportOpen(false)}>
@@ -795,9 +806,9 @@ export default function FinanceApp() {
       </SafeAreaView></SafeAreaProvider>
     </Modal>
 
-    <Modal visible={movementOpen} animationType="slide" onRequestClose={() => setMovementOpen(false)}>
+    <Modal visible={movementOpen} animationType="slide" onRequestClose={() => formSteps.back(() => setMovementOpen(false))}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <FormHeader title={editingMovementId !== null ? 'Modifica movimento' : kind === 'expense' ? 'Nuova uscita' : kind === 'income' ? 'Nuova entrata' : 'Nuovo trasferimento'}
+        <StepForm flow={formSteps} title={editingMovementId !== null ? 'Modifica movimento' : kind === 'expense' ? 'Nuova uscita' : kind === 'income' ? 'Nuova entrata' : 'Nuovo trasferimento'}
           onClose={() => setMovementOpen(false)} disabled={busy || accounts.length === 0}
           onSave={() => run(async () => {
               if (kind !== 'income' && fromId === null) throw new Error('Scegli il conto di origine.');
@@ -816,145 +827,157 @@ export default function FinanceApp() {
                   from_account_id: fromAccountId, to_account_id: toAccountId,
                 });
               }
-            }, () => setMovementOpen(false))} />
-        <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-          {editingMovement?.recurrence_id != null
-            ? <Text style={styles.formIntro}>Spesa confermata da una ricorrenza. Le modifiche a questo movimento non cambiano le scadenze future.</Text>
-            : editingMovementId !== null && <>
-              <Text style={styles.label}>Tipo di movimento</Text>
-              <Choices value={kind} onChange={setKind} choices={[
-                { value: 'expense', label: 'Uscita' }, { value: 'income', label: 'Entrata' }, { value: 'transfer', label: 'Trasferimento' },
-              ]} />
-            </>}
-          {kind === 'transfer' && <Text style={styles.formIntro}>Sposta denaro tra due conti. Non verrà conteggiato come entrata o uscita.</Text>}
-          <Field label="Importo (€)" value={amount} onChangeText={setAmount} numeric placeholder="0,00" />
-          {kind !== 'transfer' && <DescriptionField value={description} onChange={setDescription} suggestions={descriptions} />}
-          {kind !== 'income' && <SelectField label="Sottoconto di origine" options={accountChoices} value={fromId} onChange={id => {
-            setFromId(id);
-            if (kind === 'transfer' && toId === id) setToId(null);
-          }} />}
-          {kind !== 'expense' && <SelectField label="Sottoconto di destinazione"
-            options={kind === 'transfer' ? accountChoices.filter(choice => choice.value !== fromId) : accountChoices}
-            value={toId} onChange={setToId} />}
-          {kind === 'transfer' && editingMovementId === null && <View style={styles.row}>
-            <View style={styles.rowMain}>
-              <Text style={styles.rowTitle}>In attesa di arrivo</Text>
-              <Text style={styles.muted}>I saldi si aggiornano quando registri l’arrivo.</Text>
-            </View>
-            <Switch value={transferPending} onValueChange={setTransferPending} accessibilityLabel="In attesa di arrivo" />
-          </View>}
-          <DateField label={kind === 'transfer' && editingMovementId === null && transferPending ? 'Data di invio' : 'Data'} value={date} onChange={setDate} />
-          {kind === 'transfer' && <Field label="Nota facoltativa" value={description} onChangeText={setDescription} />}
-          {editingMovementId !== null && <Pressable style={styles.destructiveAction} onPress={() => {
-            const id = editingMovementId;
-            Alert.alert(editingMovement?.kind === 'transfer' ? 'Elimina trasferimento' : 'Elimina movimento', editingMovement?.kind === 'transfer'
-              ? 'Il trasferimento sparirà da entrambi i sottoconti e i due saldi verranno ricalcolati.'
-              : editingMovement?.recurrence_id != null
-              ? 'Eliminare questa spesa? Se era l’ultima conferma, la scadenza tornerà da confermare.'
-              : 'Eliminare questo movimento? Il saldo dei conti verrà aggiornato.', [
-              { text: 'Annulla', style: 'cancel' },
-              { text: 'Elimina', style: 'destructive', onPress: () => run(() => deleteMovement(db, id), () => setMovementOpen(false)) },
-            ]);
-          }}><Text style={styles.destructiveText}>Elimina movimento</Text></Pressable>}
-        </ScrollView>
-      </SafeAreaView></SafeAreaProvider>
-    </Modal>
-    <Modal visible={accountOpen} animationType="slide" onRequestClose={() => setAccountOpen(false)}>
-      <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <FormHeader title={groupId === null ? 'Nuovo conto' : 'Nuovo sottoconto'}
-          onClose={() => setAccountOpen(false)} disabled={busy}
-          onSave={() => run(
-            () => {
-              const limit = accountType === 'credit' ? parseCents(creditLimit) : null;
-              const balance = limit === null ? parseSignedCents(opening.trim() || '0') : parseSignedCents(creditAvailable) - limit;
-              return groupId === null
-                ? addAccountGroup(db, accountName, subName, balance, limit, accountType === 'cash')
-                : addAccount(db, subName, balance, groupId, limit, accountType === 'cash');
-            },
-            () => { setAccountOpen(false); changeTab('accounts'); },
-          )} />
-        <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-          {groupId === null && <Field label="Nome del conto" value={accountName} onChangeText={setAccountName} placeholder="Es. Intesa" />}
-          <Field label={groupId === null ? 'Nome del primo sottoconto' : 'Nome del sottoconto'} value={subName}
-            onChangeText={setSubName} placeholder="Es. Risparmio" />
-          <Text style={styles.label}>Tipo di sottoconto</Text>
-          <Choices value={accountType} onChange={setAccountType} choices={[
-            { value: 'debit', label: 'Debito' }, { value: 'credit', label: 'Credito' }, { value: 'cash', label: 'Contanti' },
+            }, () => setMovementOpen(false))} steps={[
+          { title: kind === 'transfer' ? 'Importo del trasferimento' : 'Importo e descrizione', ready: !!amount.trim(), content: <>
+            {editingMovement?.recurrence_id != null
+              ? <Text style={styles.formIntro}>Spesa confermata da una ricorrenza. Le modifiche a questo movimento non cambiano le scadenze future.</Text>
+              : editingMovementId !== null && <>
+                <Text style={styles.label}>Tipo di movimento</Text>
+                <Choices value={kind} onChange={setKind} choices={[
+                  { value: 'expense', label: 'Uscita' }, { value: 'income', label: 'Entrata' }, { value: 'transfer', label: 'Trasferimento' },
+                ]} />
+              </>}
+            {kind === 'transfer' && <Text style={styles.formIntro}>Sposta denaro tra due conti. Non verrà conteggiato come entrata o uscita.</Text>}
+            <Field label="Importo (€)" value={amount} onChangeText={setAmount} numeric placeholder="0,00" />
+            {kind !== 'transfer' && <DescriptionField value={description} onChange={setDescription} suggestions={descriptions} />}
+          </> },
+          { title: 'Sottoconti', ready: (kind === 'income' || fromId !== null) &&
+            (kind === 'expense' || toId !== null) && (kind !== 'transfer' || fromId !== toId), content: <>
+            {kind !== 'income' && <SelectField label="Sottoconto di origine" options={accountChoices} value={fromId} onChange={id => {
+              setFromId(id);
+              if (kind === 'transfer' && toId === id) setToId(null);
+            }} />}
+            {kind !== 'expense' && <SelectField label="Sottoconto di destinazione"
+              options={kind === 'transfer' ? accountChoices.filter(choice => choice.value !== fromId) : accountChoices}
+              value={toId} onChange={setToId} />}
+            </> },
+            { title: 'Data e dettagli', content: <>
+            {kind === 'transfer' && editingMovementId === null && <View style={styles.row}>
+              <View style={styles.rowMain}>
+                <Text style={styles.rowTitle}>In attesa di arrivo</Text>
+                <Text style={styles.muted}>I saldi si aggiornano quando registri l’arrivo.</Text>
+              </View>
+              <Switch value={transferPending} onValueChange={setTransferPending} accessibilityLabel="In attesa di arrivo" />
+            </View>}
+            <DateField label={kind === 'transfer' && editingMovementId === null && transferPending ? 'Data di invio' : 'Data'} value={date} onChange={setDate} />
+            {kind === 'transfer' && <Field label="Nota facoltativa" value={description} onChangeText={setDescription} />}
+            {editingMovementId !== null && <Pressable style={styles.destructiveAction} onPress={() => {
+              const id = editingMovementId;
+              Alert.alert(editingMovement?.kind === 'transfer' ? 'Elimina trasferimento' : 'Elimina movimento', editingMovement?.kind === 'transfer'
+                ? 'Il trasferimento sparirà da entrambi i sottoconti e i due saldi verranno ricalcolati.'
+                : editingMovement?.recurrence_id != null
+                ? 'Eliminare questa spesa? Se era l’ultima conferma, la scadenza tornerà da confermare.'
+                : 'Eliminare questo movimento? Il saldo dei conti verrà aggiornato.', [
+                { text: 'Annulla', style: 'cancel' },
+                { text: 'Elimina', style: 'destructive', onPress: () => run(() => deleteMovement(db, id), () => setMovementOpen(false)) },
+              ]);
+            }}><Text style={styles.destructiveText}>Elimina movimento</Text></Pressable>}
+            </> },
           ]} />
-          {accountType === 'credit' ? <>
-            <Field label="Plafond totale (€)" value={creditLimit} onChangeText={setCreditLimit} numeric placeholder="0,00" />
-            <Field label="Credito residuo (€)" value={creditAvailable} onChangeText={setCreditAvailable} signed placeholder="0,00" />
-          </> : <Field label="Saldo iniziale (€)" value={opening} onChangeText={setOpening} signed placeholder="0,00" />}
-        </ScrollView>
-      </SafeAreaView></SafeAreaProvider>
-    </Modal>
-    <Modal visible={recurrenceOpen} animationType="slide" onRequestClose={closeRecurrence}>
-      <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        {recurrenceMode === 'form' ? <FormHeader
-          title={editingRecurrenceId === null ? 'Nuova ricorrenza' : 'Modifica ricorrenza'}
-          onClose={closeRecurrence}
-          disabled={busy || accounts.length === 0} onSave={saveRecurrence} />
-          : <View style={styles.modalHeader}>
-            <Text style={styles.rowTitle}>Ricorrenza</Text>
-            <Pressable onPress={() => setRecurrenceOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
-          </View>}
-        {recurrenceMode === 'details' && selectedRecurrence ? <>
-          <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent}>
-            <View style={styles.detailHero}>
-              <Text style={styles.detailEyebrow}>SPESA RICORRENTE</Text>
-              <Text style={styles.detailTitle}>{selectedRecurrence.description}</Text>
-              <Text style={styles.detailAmount}>{euro(selectedRecurrence.amount_cents)}</Text>
-              <View style={[styles.statusPill, !selectedRecurrence.active && styles.statusPaused]}>
-                <Text style={[styles.statusText, !selectedRecurrence.active && styles.statusPausedText]}>
-                  {selectedRecurrence.active ? 'Attiva' : 'In pausa'}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.detailGroup}>
-              <DetailLine label="Conto" value={selectedRecurrence.account_name} />
-              <DetailLine label="Frequenza" value={frequencyLabel[selectedRecurrence.frequency]} />
-              <DetailLine label="Prossima scadenza" value={formatDate(selectedRecurrence.next_due_date)} />
-            </View>
-            {selectedRecurrence.active && selectedRecurrence.next_due_date <= today() &&
-              <View style={styles.detailPrimaryAction}>
-                <Button label={`Registra il pagamento del ${formatDate(selectedRecurrence.next_due_date)}`}
-                  disabled={busy} onPress={() => confirmDue(selectedRecurrence)} />
-              </View>}
-            <Text style={styles.detailSectionTitle}>Gestione</Text>
-            <Pressable style={styles.detailAction} onPress={() => editRecurrence(selectedRecurrence)} accessibilityRole="button">
-              <View style={styles.detailActionIcon}><Text style={styles.detailActionSymbol}>✎</Text></View>
-              <View style={styles.rowMain}>
-                <Text style={styles.detailActionTitle}>Modifica dettagli</Text>
-                <Text style={styles.detailActionHint}>Importo, conto, frequenza e data</Text>
-              </View>
-              <Text style={styles.rowChevron}>›</Text>
-            </Pressable>
-            <Pressable style={[styles.detailAction, styles.pauseAction]} disabled={busy}
-              onPress={() => run(() => setRecurrenceActive(db, selectedRecurrence.id, !selectedRecurrence.active))}
-              accessibilityRole="button">
-              <View style={styles.pauseIcon}><Text style={styles.pauseSymbol}>{selectedRecurrence.active ? 'Ⅱ' : '▶'}</Text></View>
-              <View style={styles.rowMain}>
-                <Text style={styles.pauseTitle}>{selectedRecurrence.active ? 'Metti in pausa' : 'Riprendi ricorrenza'}</Text>
-                <Text style={styles.detailActionHint}>{selectedRecurrence.active ? 'Non comparirà tra le spese da confermare' : 'Tornerà tra le spese da confermare alla scadenza'}</Text>
-              </View>
-              <Text style={styles.rowChevron}>›</Text>
-            </Pressable>
-            <SectionHeading title={`Movimenti con questo nome · ${recurrenceHistory.length}`} />
-            {recurrenceHistory.length === 0 && <Text style={styles.empty}>Nessun movimento con questa descrizione.</Text>}
-            {recurrenceHistory.map(item => <MovementRow key={item.id} item={item} />)}
-          </ScrollView>
-        </> : recurrenceMode === 'form' && <>
-          <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-            <DescriptionField value={recDescription} onChange={setRecDescription} suggestions={descriptions} />
-            <Field label="Importo (€)" value={recAmount} onChangeText={setRecAmount} numeric placeholder="0,00" />
-            <Text style={styles.label}>Frequenza</Text>
-            <Choices value={frequency} onChange={setFrequency} choices={[
-              { value: 'weekly', label: 'Settimanale' }, { value: 'monthly', label: 'Mensile' }, { value: 'yearly', label: 'Annuale' },
+        </SafeAreaView></SafeAreaProvider>
+      </Modal>
+      <Modal visible={accountOpen} animationType="slide" onRequestClose={() => formSteps.back(() => setAccountOpen(false))}>
+        <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
+          <StepForm flow={formSteps} title={groupId === null ? 'Nuovo conto' : 'Nuovo sottoconto'}
+            onClose={() => setAccountOpen(false)} disabled={busy}
+            onSave={() => run(
+              () => {
+                const limit = accountType === 'credit' ? parseCents(creditLimit) : null;
+                const balance = limit === null ? parseSignedCents(opening.trim() || '0') : parseSignedCents(creditAvailable) - limit;
+                return groupId === null
+                  ? addAccountGroup(db, accountName, subName, balance, limit, accountType === 'cash')
+                  : addAccount(db, subName, balance, groupId, limit, accountType === 'cash');
+              },
+              () => { setAccountOpen(false); changeTab('accounts'); },
+            )} steps={[
+            { title: 'Nome e tipo', ready: !!subName.trim() && (groupId !== null || !!accountName.trim()), content: <>
+            {groupId === null && <Field label="Nome del conto" value={accountName} onChangeText={setAccountName} placeholder="Es. Intesa" />}
+            <Field label={groupId === null ? 'Nome del primo sottoconto' : 'Nome del sottoconto'} value={subName}
+              onChangeText={setSubName} placeholder="Es. Risparmio" />
+            <Text style={styles.label}>Tipo di sottoconto</Text>
+            <Choices value={accountType} onChange={setAccountType} choices={[
+              { value: 'debit', label: 'Debito' }, { value: 'credit', label: 'Credito' }, { value: 'cash', label: 'Contanti' },
             ]} />
-            <DateField label={editingRecurrenceId === null ? 'Prima scadenza' : 'Prossima scadenza'} value={dueDate} onChange={setDueDate} />
-            <SelectField label="Sottoconto da addebitare" options={accountChoices} value={recAccountId} onChange={setRecAccountId} />
-          </ScrollView>
-        </>}
+            </> },
+            { title: 'Saldo di partenza', ready: accountType !== 'credit' || !!(creditLimit.trim() && creditAvailable.trim()), content: <>
+            {accountType === 'credit' ? <>
+              <Field label="Plafond totale (€)" value={creditLimit} onChangeText={setCreditLimit} numeric placeholder="0,00" />
+              <Field label="Credito residuo (€)" value={creditAvailable} onChangeText={setCreditAvailable} signed placeholder="0,00" />
+            </> : <Field label="Saldo iniziale (€)" value={opening} onChangeText={setOpening} signed placeholder="0,00" />}
+            </> },
+          ]} />
+        </SafeAreaView></SafeAreaProvider>
+      </Modal>
+      <Modal visible={recurrenceOpen} animationType="slide" onRequestClose={() => recurrenceMode === 'form' ? formSteps.back(closeRecurrence) : closeRecurrence()}>
+        <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
+          {recurrenceMode === 'details' && <View style={styles.modalHeader}>
+              <Text style={styles.rowTitle}>Ricorrenza</Text>
+              <Pressable onPress={() => setRecurrenceOpen(false)}><Text style={styles.link}>Chiudi</Text></Pressable>
+            </View>}
+          {recurrenceMode === 'details' && selectedRecurrence ? <>
+            <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent}>
+              <View style={styles.detailHero}>
+                <Text style={styles.detailEyebrow}>SPESA RICORRENTE</Text>
+                <Text style={styles.detailTitle}>{selectedRecurrence.description}</Text>
+                <Text style={styles.detailAmount}>{euro(selectedRecurrence.amount_cents)}</Text>
+                <View style={[styles.statusPill, !selectedRecurrence.active && styles.statusPaused]}>
+                  <Text style={[styles.statusText, !selectedRecurrence.active && styles.statusPausedText]}>
+                    {selectedRecurrence.active ? 'Attiva' : 'In pausa'}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.detailGroup}>
+                <DetailLine label="Conto" value={selectedRecurrence.account_name} />
+                <DetailLine label="Frequenza" value={frequencyLabel[selectedRecurrence.frequency]} />
+                <DetailLine label="Prossima scadenza" value={formatDate(selectedRecurrence.next_due_date)} />
+              </View>
+              {selectedRecurrence.active && selectedRecurrence.next_due_date <= today() &&
+                <View style={styles.detailPrimaryAction}>
+                  <Button label={`Registra il pagamento del ${formatDate(selectedRecurrence.next_due_date)}`}
+                    disabled={busy} onPress={() => confirmDue(selectedRecurrence)} />
+                </View>}
+              <Text style={styles.detailSectionTitle}>Gestione</Text>
+              <Pressable style={styles.detailAction} onPress={() => editRecurrence(selectedRecurrence)} accessibilityRole="button">
+                <View style={styles.detailActionIcon}><Text style={styles.detailActionSymbol}>✎</Text></View>
+                <View style={styles.rowMain}>
+                  <Text style={styles.detailActionTitle}>Modifica dettagli</Text>
+                  <Text style={styles.detailActionHint}>Importo, conto, frequenza e data</Text>
+                </View>
+                <Text style={styles.rowChevron}>›</Text>
+              </Pressable>
+              <Pressable style={[styles.detailAction, styles.pauseAction]} disabled={busy}
+                onPress={() => run(() => setRecurrenceActive(db, selectedRecurrence.id, !selectedRecurrence.active))}
+                accessibilityRole="button">
+                <View style={styles.pauseIcon}><Text style={styles.pauseSymbol}>{selectedRecurrence.active ? 'Ⅱ' : '▶'}</Text></View>
+                <View style={styles.rowMain}>
+                  <Text style={styles.pauseTitle}>{selectedRecurrence.active ? 'Metti in pausa' : 'Riprendi ricorrenza'}</Text>
+                  <Text style={styles.detailActionHint}>{selectedRecurrence.active ? 'Non comparirà tra le spese da confermare' : 'Tornerà tra le spese da confermare alla scadenza'}</Text>
+                </View>
+                <Text style={styles.rowChevron}>›</Text>
+              </Pressable>
+              <SectionHeading title={`Movimenti con questo nome · ${recurrenceHistory.length}`} />
+              {recurrenceHistory.length === 0 && <Text style={styles.empty}>Nessun movimento con questa descrizione.</Text>}
+              {recurrenceHistory.map(item => <MovementRow key={item.id} item={item} />)}
+            </ScrollView>
+          </> : recurrenceMode === 'form' && <StepForm flow={formSteps}
+            title={editingRecurrenceId === null ? 'Nuova ricorrenza' : 'Modifica ricorrenza'}
+            onClose={closeRecurrence} disabled={busy || accounts.length === 0} onSave={saveRecurrence}
+            steps={[
+              { title: 'Descrizione e importo', ready: !!(recDescription.trim() && recAmount.trim()), content: <>
+              <DescriptionField value={recDescription} onChange={setRecDescription} suggestions={descriptions} />
+              <Field label="Importo (€)" value={recAmount} onChangeText={setRecAmount} numeric placeholder="0,00" />
+            </> },
+            { title: 'Frequenza e scadenza', content: <>
+              <Text style={styles.label}>Frequenza</Text>
+              <Choices value={frequency} onChange={setFrequency} choices={[
+                { value: 'weekly', label: 'Settimanale' }, { value: 'monthly', label: 'Mensile' }, { value: 'yearly', label: 'Annuale' },
+              ]} />
+              <DateField label={editingRecurrenceId === null ? 'Prima scadenza' : 'Prossima scadenza'} value={dueDate} onChange={setDueDate} />
+            </> },
+            { title: 'Sottoconto', ready: recAccountId !== null, content: <>
+              <SelectField label="Sottoconto da addebitare" options={accountChoices} value={recAccountId} onChange={setRecAccountId} />
+            </> },
+          ]} />}
       </SafeAreaView></SafeAreaProvider>
     </Modal>
   </SafeAreaView>;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
@@ -107,12 +107,21 @@ export function DescriptionField({ value, onChange, suggestions }: {
 }) {
   const [focused, setFocused] = useState(false);
   const query = value.trim().toLocaleLowerCase('it-IT');
-  const matches = suggestions
+  const [settledQuery, setSettledQuery] = useState('');
+  useEffect(() => {
+    if (!focused || query.length < 3) {
+      setSettledQuery('');
+      return;
+    }
+    const timer = setTimeout(() => setSettledQuery(query), 300);
+    return () => clearTimeout(timer);
+  }, [focused, query]);
+  const matches = focused && query.length >= 3 && settledQuery === query ? suggestions
     .filter(item => item.toLocaleLowerCase('it-IT').includes(query))
-    .slice(0, 5);
+    .slice(0, 3) : [];
   return <View style={styles.field}>
     <Text style={styles.label}>Descrizione</Text>
-    <TextInput value={value} onChangeText={onChange} placeholder="Es. Spesa alimentare"
+    <TextInput value={value} onChangeText={text => { setSettledQuery(''); onChange(text); }} placeholder="Es. Spesa alimentare"
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       style={styles.textInput} placeholderTextColor="#8b939f" />
     {focused && matches.length > 0 && <View style={styles.suggestions}>
