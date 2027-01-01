@@ -119,6 +119,7 @@ export default function FinanceApp() {
   const [busy, setBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
+  const [historyAccount, setHistoryAccount] = useState(0);
   const [historyMonth, setHistoryMonth] = useState(() => today().slice(0, 7));
   const [allHistory, setAllHistory] = useState(false);
   const [historyLimit, setHistoryLimit] = useState(30);
@@ -306,6 +307,7 @@ export default function FinanceApp() {
   const historySearch = historyQuery.trim().toLocaleLowerCase('it-IT');
   const historyResults = historyOpen ? movements.filter(item => {
     if (!allHistory && !item.date.startsWith(historyMonth)) return false;
+    if (historyAccount !== 0 && item.from_account_id !== historyAccount && item.to_account_id !== historyAccount) return false;
     const searchable = [item.description, item.from_name, item.to_name, formatDate(item.date),
       item.kind === 'transfer' ? 'trasferimento' : item.kind === 'income' ? 'entrata' : 'uscita'];
     return searchable.some(value => value?.toLocaleLowerCase('it-IT').includes(historySearch));
@@ -350,21 +352,35 @@ export default function FinanceApp() {
     setDeleteOpen(false);
     setTab('accounts');
   };
-  const changeTab = (next: Tab) => {
+  const changeTab = useCallback((next: Tab) => {
     contentRef.current?.scrollTo({ y: 0, animated: false });
     setTab(next);
     setDeleteOpen(false);
     if (next !== 'accounts') setSelectedAccountId(null);
+  }, []);
+
+  const backToAccounts = useCallback(() => {
+    setSelectedAccountId(null);
+    changeTab('accounts');
+  }, [changeTab]);
+
+  const closeRecurrence = () => {
+    if (recurrenceMode === 'form' && editingRecurrenceId !== null && selectedRecurrenceId === editingRecurrenceId) {
+      setRecurrenceMode('details');
+    } else {
+      setRecurrenceOpen(false);
+    }
   };
 
   useEffect(() => {
-    if (tab !== 'settings') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      changeTab('home');
+      if (tab === 'home') return false;
+      if (tab === 'accounts' && selectedAccountId !== null) backToAccounts();
+      else changeTab('home');
       return true;
     });
     return () => subscription.remove();
-  }, [tab]);
+  }, [tab, selectedAccountId, backToAccounts, changeTab]);
 
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <StatusBar style="dark" />
@@ -487,10 +503,7 @@ export default function FinanceApp() {
           </>}
 
           {tab === 'accounts' && currentAccount && <>
-            <Pressable style={styles.backButton} onPress={() => {
-              contentRef.current?.scrollTo({ y: 0, animated: false });
-              setSelectedAccountId(null);
-            }}><Text style={styles.back}>‹  Tutti i conti</Text></Pressable>
+            <Pressable style={styles.backButton} onPress={backToAccounts}><Text style={styles.back}>‹  Tutti i conti</Text></Pressable>
             <Text style={styles.eyebrow}>{groups.find(group => group.id === currentAccount.group_id)?.name}</Text>
             <Text style={styles.pageTitle}>{currentAccount.name}</Text>
             <View style={styles.summary}>
@@ -649,6 +662,9 @@ export default function FinanceApp() {
         <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
           <TextInput style={styles.input} placeholder="Cerca per descrizione, conto o data" accessibilityLabel="Cerca movimenti"
             value={historyQuery} onChangeText={value => { setHistoryQuery(value); setHistoryLimit(30); }} />
+          <SelectField label="Sottoconto" value={historyAccount}
+            options={[{ value: 0, label: 'Tutti i sottoconti' }, ...accountChoices]}
+            onChange={id => { setHistoryAccount(id); setHistoryLimit(30); }} />
           <SectionHeading title="Periodo" action={allHistory ? 'Solo un mese' : 'Tutti i mesi'}
             onPress={() => { setAllHistory(!allHistory); setHistoryLimit(30); }} />
           {allHistory ? <Text style={styles.muted}>Tutto lo storico</Text> : <View style={styles.row}>
@@ -824,7 +840,9 @@ export default function FinanceApp() {
           {kind === 'transfer' && <Field label="Nota facoltativa" value={description} onChangeText={setDescription} />}
           {editingMovementId !== null && <Pressable style={styles.destructiveAction} onPress={() => {
             const id = editingMovementId;
-            Alert.alert('Elimina movimento', editingMovement?.recurrence_id != null
+            Alert.alert(editingMovement?.kind === 'transfer' ? 'Elimina trasferimento' : 'Elimina movimento', editingMovement?.kind === 'transfer'
+              ? 'Il trasferimento sparirà da entrambi i sottoconti e i due saldi verranno ricalcolati.'
+              : editingMovement?.recurrence_id != null
               ? 'Eliminare questa spesa? Se era l’ultima conferma, la scadenza tornerà da confermare.'
               : 'Eliminare questo movimento? Il saldo dei conti verrà aggiornato.', [
               { text: 'Annulla', style: 'cancel' },
@@ -863,14 +881,11 @@ export default function FinanceApp() {
         </ScrollView>
       </SafeAreaView></SafeAreaProvider>
     </Modal>
-    <Modal visible={recurrenceOpen} animationType="slide" onRequestClose={() => setRecurrenceOpen(false)}>
+    <Modal visible={recurrenceOpen} animationType="slide" onRequestClose={closeRecurrence}>
       <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
         {recurrenceMode === 'form' ? <FormHeader
           title={editingRecurrenceId === null ? 'Nuova ricorrenza' : 'Modifica ricorrenza'}
-          onClose={() => {
-            if (editingRecurrenceId !== null && selectedRecurrenceId === editingRecurrenceId) setRecurrenceMode('details');
-            else setRecurrenceOpen(false);
-          }}
+          onClose={closeRecurrence}
           disabled={busy || accounts.length === 0} onSave={saveRecurrence} />
           : <View style={styles.modalHeader}>
             <Text style={styles.rowTitle}>Ricorrenza</Text>
