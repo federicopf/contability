@@ -121,6 +121,7 @@ export default function FinanceApp() {
   const formSteps = useFormSteps();
   const [historyQuery, setHistoryQuery] = useState('');
   const [historyAccount, setHistoryAccount] = useState(0);
+  const [historyFiltersOpen, setHistoryFiltersOpen] = useState(false);
   const [historyMonth, setHistoryMonth] = useState(() => today().slice(0, 7));
   const [allHistory, setAllHistory] = useState(false);
   const [historyLimit, setHistoryLimit] = useState(30);
@@ -316,6 +317,8 @@ export default function FinanceApp() {
     item.recurrence_id !== null && item.kind === 'expense' && item.date.startsWith(month)
       ? sum + item.amount_cents : sum, 0);
   const historySearch = historyQuery.trim().toLocaleLowerCase('it-IT');
+  const historyFilterCount = Number(!!historySearch) + Number(historyAccount !== 0);
+  const historyAccountLabel = accountChoices.find(item => item.value === historyAccount)?.label;
   const historyResults = tab === 'statistics' ? movements.filter(item => {
     if (!allHistory && !item.date.startsWith(historyMonth)) return false;
     if (historyAccount !== 0 && item.from_account_id !== historyAccount && item.to_account_id !== historyAccount) return false;
@@ -626,47 +629,67 @@ export default function FinanceApp() {
           </>}
           {tab === 'obligations' && <ObligationsScreen accounts={accounts} obligations={obligations} onChanged={refresh} />}
           {tab === 'statistics' && <>
-            <Text style={styles.pageTitle}>Statistiche</Text>
-            <SectionHeading title="Periodo" action={allHistory ? 'Solo un mese' : 'Tutti i mesi'}
-              onPress={() => { setAllHistory(!allHistory); setHistoryLimit(30); }} />
-            {allHistory ? <Text style={styles.muted}>Tutto lo storico</Text> : <View style={styles.row}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Mese precedente" onPress={() => shiftHistoryMonth(-1)}>
-                <Text style={styles.link}>‹</Text>
+            <View style={styles.pageHeading}>
+              <Text style={styles.pageTitle}>Statistiche</Text>
+              <Pressable style={styles.analysisFilterButton} accessibilityRole="button"
+                accessibilityState={{ expanded: historyFiltersOpen }} onPress={() => setHistoryFiltersOpen(!historyFiltersOpen)}>
+                <Text style={styles.link}>Filtri{historyFilterCount > 0 ? ` · ${historyFilterCount}` : ''}</Text>
               </Pressable>
-              <Text style={[styles.rowMain, styles.rowTitle]}>{new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(historyMonthDate)}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Mese successivo" onPress={() => shiftHistoryMonth(1)}>
-                <Text style={styles.link}>›</Text>
+            </View>
+            <View style={styles.analysisPeriod}>
+              {!allHistory && <Pressable style={styles.analysisArrow} accessibilityRole="button"
+                accessibilityLabel="Mese precedente" onPress={() => shiftHistoryMonth(-1)}>
+                <Text style={styles.analysisArrowText}>‹</Text>
+              </Pressable>}
+              <Text style={styles.analysisMonth}>{allHistory ? 'Tutto lo storico' :
+                new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(historyMonthDate)}</Text>
+              {!allHistory && <Pressable style={styles.analysisArrow} accessibilityRole="button"
+                accessibilityLabel="Mese successivo" onPress={() => shiftHistoryMonth(1)}>
+                <Text style={styles.analysisArrowText}>›</Text>
+              </Pressable>}
+            </View>
+            {historyFiltersOpen && <View style={styles.analysisFilters}>
+              <Choices value={allHistory ? 'all' : 'month'} onChange={value => {
+                setAllHistory(value === 'all');
+                setHistoryLimit(30);
+              }} choices={[{ value: 'month', label: 'Per mese' }, { value: 'all', label: 'Tutto lo storico' }]} />
+              <TextInput style={styles.input} placeholder="Cerca per descrizione, conto o data" accessibilityLabel="Cerca movimenti"
+                value={historyQuery} onChangeText={value => { setHistoryQuery(value); setHistoryLimit(30); }} />
+              <SelectField label="Sottoconto" value={historyAccount}
+                options={[{ value: 0, label: 'Tutti i sottoconti' }, ...accountChoices]}
+                onChange={id => { setHistoryAccount(id); setHistoryLimit(30); }} />
+            </View>}
+            {historyFilterCount > 0 && <View style={styles.analysisScope}>
+              <Text style={[styles.rowMain, styles.muted]}>{[historyAccountLabel, historySearch ? `«${historyQuery.trim()}»` : null].filter(Boolean).join(' · ')}</Text>
+              <Pressable accessibilityRole="button" onPress={() => { setHistoryAccount(0); setHistoryQuery(''); setHistoryLimit(30); }}>
+                <Text style={styles.link}>Azzera filtri</Text>
               </Pressable>
             </View>}
-
-            <View style={styles.summary}>
-              <Text style={styles.summaryLabel}>Entrate meno uscite</Text>
-              <Text style={styles.summaryValue}>{euro(historyIncome - historyExpenses)}</Text>
-            </View>
-            <View style={styles.stats}>
-              <View style={[styles.stat, styles.incomeStat]}>
-                <Text style={styles.statLabel}>Entrate</Text>
-                <Text style={styles.positive}>{euro(historyIncome)}</Text>
+            <View style={styles.analysisCard}>
+              <View style={styles.analysisTotals}>
+                <View style={styles.rowMain}>
+                  <Text style={styles.statLabel}>Uscite</Text>
+                  <Text style={styles.negative}>{euro(historyExpenses)}</Text>
+                </View>
+                <View style={styles.rowMain}>
+                  <Text style={styles.statLabel}>Entrate</Text>
+                  <Text style={styles.positive}>{euro(historyIncome)}</Text>
+                </View>
               </View>
-              <View style={[styles.stat, styles.expenseStat]}>
-                <Text style={styles.statLabel}>Uscite</Text>
-                <Text style={styles.negative}>{euro(historyExpenses)}</Text>
+              <View style={styles.analysisNet}>
+                <Text style={[styles.rowMain, styles.rowTitle]}>Entrate meno uscite</Text>
+                <Text style={styles.rowAmount}>{euro(historyIncome - historyExpenses)}</Text>
               </View>
             </View>
-            <SectionHeading title="Filtra movimenti" />
-            <TextInput style={styles.input} placeholder="Cerca per descrizione, conto o data" accessibilityLabel="Cerca movimenti"
-              value={historyQuery} onChangeText={value => { setHistoryQuery(value); setHistoryLimit(30); }} />
-            <SelectField label="Sottoconto" value={historyAccount}
-              options={[{ value: 0, label: 'Tutti i sottoconti' }, ...accountChoices]}
-              onChange={id => { setHistoryAccount(id); setHistoryLimit(30); }} />
             {topExpenses.length > 0 && <>
-              <SectionHeading title="Principali spese per descrizione" />
-              <View style={styles.detailGroup}>{topExpenses.map(item => (
+              <SectionHeading title="Dove hai speso di più" />
+              <View style={styles.analysisCard}>{topExpenses.map(item => (
                 <View key={item.label} style={styles.expenseBreakdown}>
-                  <View style={styles.detailLine}>
-                    <Text style={styles.rowMain}>{item.label} · {item.count}</Text>
+                  <View style={styles.analysisExpenseRow}>
+                    <Text style={[styles.rowMain, styles.rowTitle]}>{item.label}</Text>
                     <Text style={styles.detailValue}>{euro(item.cents)}</Text>
                   </View>
+                  <Text style={styles.muted}>{item.count} {item.count === 1 ? 'spesa' : 'spese'} · {Math.round(100 * item.cents / historyExpenses)}% delle uscite</Text>
                   <View style={styles.expenseTrack}>
                     <View style={[styles.expenseFill, { width: `${100 * item.cents / historyExpenses}%` }]} />
                   </View>
@@ -1028,8 +1051,19 @@ const styles = StyleSheet.create({
   incomeStat: { borderTopWidth: 3, borderTopColor: '#348c6a' },
   expenseStat: { borderTopWidth: 3, borderTopColor: '#c9816f' },
   statLabel: { color: '#65786d', fontSize: 12, fontWeight: '700', marginBottom: 8 },
-  expenseBreakdown: { paddingBottom: 10 },
-  expenseTrack: { height: 5, borderRadius: 3, backgroundColor: '#e5efe8', overflow: 'hidden' },
+  analysisFilterButton: { backgroundColor: '#e5efe8', borderRadius: 12, minHeight: 44, justifyContent: 'center' },
+  analysisPeriod: { minHeight: 48, flexDirection: 'row', alignItems: 'center', marginTop: 6, marginBottom: 12, backgroundColor: '#e5efe8', borderRadius: 14 },
+  analysisMonth: { flex: 1, textAlign: 'center', color: '#173e35', fontSize: 16, fontWeight: '800', textTransform: 'capitalize' },
+  analysisArrow: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  analysisArrowText: { color: '#176451', fontSize: 26 },
+  analysisFilters: { padding: 14, marginBottom: 12, backgroundColor: '#fff', borderRadius: 16, gap: 8 },
+  analysisScope: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  analysisCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e9e2', borderRadius: 16, paddingHorizontal: 15 },
+  analysisTotals: { flexDirection: 'row', gap: 12, paddingVertical: 16 },
+  analysisNet: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#dce8df', paddingVertical: 12 },
+  analysisExpenseRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  expenseBreakdown: { paddingVertical: 10 },
+  expenseTrack: { height: 5, marginTop: 6, borderRadius: 3, backgroundColor: '#e5efe8', overflow: 'hidden' },
   expenseFill: { height: 5, backgroundColor: '#28745f', borderRadius: 3 },
   positive: { color: '#176451', fontSize: 18, fontWeight: '800' },
   negative: { color: '#b34c43', fontSize: 18, fontWeight: '800' },
