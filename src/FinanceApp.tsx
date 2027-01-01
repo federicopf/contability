@@ -1,4 +1,5 @@
 import { StepForm, useFormSteps } from './components/StepForm';
+import { PageHeader } from './components/PageHeader';
 import { FormHeader } from './components/FormHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -462,12 +463,7 @@ export default function FinanceApp() {
           </>}
 
           {tab === 'accounts' && !currentAccount && <>
-            <View style={styles.pageHeading}>
-              <Text style={[styles.pageTitle, styles.inlineTitle]}>Conti</Text>
-              <Pressable style={styles.addAction} onPress={() => openAccountForm()} accessibilityRole="button">
-                <Text style={styles.addActionText}>+  Aggiungi</Text>
-              </Pressable>
-            </View>
+            <PageHeader title="Conti" onAdd={() => openAccountForm()} />
             <View style={styles.accountsTotal}><Text style={styles.accountsTotalLabel}>Saldo complessivo</Text>
               <Text style={styles.accountsTotalValue}>{euro(totalBalance)}</Text></View>
             {pendingTransfers.length > 0 && <>
@@ -581,12 +577,7 @@ export default function FinanceApp() {
           </>}
 
           {tab === 'recurrences' && <>
-            <View style={styles.pageHeading}>
-              <Text style={[styles.pageTitle, styles.inlineTitle]}>Ricorrenze</Text>
-              <Pressable style={styles.addAction} onPress={() => openRecurrence()} accessibilityRole="button">
-                <Text style={styles.addActionText}>+  Aggiungi</Text>
-              </Pressable>
-            </View>
+            <PageHeader title="Ricorrenze" onAdd={() => openRecurrence()} />
             <SectionHeading title={monthLabel} />
             <View style={styles.accountsTotal}>
               <Text style={styles.accountsTotalLabel}>Totale previsto del mese</Text>
@@ -1028,8 +1019,6 @@ const styles = StyleSheet.create({
   pageSubhead: { color: '#697a71', fontSize: 14, lineHeight: 20, marginBottom: 20 },
   pageTitle: { color: '#172e28', fontSize: 32, fontWeight: '800', letterSpacing: -0.9, marginBottom: 7 },
   inlineTitle: { marginBottom: 0 },
-  addAction: { backgroundColor: '#195b4c', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, minHeight: 44, justifyContent: 'center' },
-  addActionText: { color: '#fff', fontSize: 14, fontWeight: '800' },
   sectionTitle: { color: '#172e28', fontSize: 18, fontWeight: '800', letterSpacing: -0.3 },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 12 },
   sectionAction: { color: '#176451', fontSize: 13, fontWeight: '800', paddingVertical: 5 },

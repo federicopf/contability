@@ -1,4 +1,5 @@
 import { StepForm, useFormSteps } from './components/StepForm';
+import { PageHeader } from './components/PageHeader';
 import { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -134,11 +135,7 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
   </Pressable>;
 
   return <>
-    <Text style={styles.eyebrow}>PRESTITI PERSONALI</Text>
-    <View style={styles.heading}><Text style={styles.pageTitle}>Debiti e crediti</Text>
-      <Pressable style={styles.addButton} onPress={() => openNew()} accessibilityRole="button"><Text style={styles.addText}>+  Nuovo</Text></Pressable>
-    </View>
-    <Text style={styles.pageHint}>Tieni traccia di chi ti deve denaro e di quanto devi restituire.</Text>
+    <PageHeader title="Debiti e crediti" onAdd={() => openNew()} />
     <View style={styles.summaryRow}>
       <View style={styles.creditSummary}><Text style={styles.summaryLabel}>DA RICEVERE</Text>
         <Text style={styles.creditSummaryAmount}>{euro(creditTotal)}</Text></View>
@@ -277,13 +274,7 @@ export default function ObligationsScreen({ accounts, obligations, onChanged }: 
 
 const styles = StyleSheet.create({
   grow: { flex: 1 },
-  eyebrow: { color: '#65796d', fontSize: 11, fontWeight: '800', letterSpacing: 1.8, marginBottom: 9 },
-  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  pageTitle: { color: '#172e28', fontSize: 28, fontWeight: '800', letterSpacing: -0.8, flexShrink: 1 },
-  pageHint: { color: '#697a71', fontSize: 14, lineHeight: 20, marginTop: 9, marginBottom: 20 },
-  addButton: { backgroundColor: '#195b4c', borderRadius: 13, paddingHorizontal: 13, paddingVertical: 11, minHeight: 44, justifyContent: 'center' },
-  addText: { color: '#fff', fontSize: 13, fontWeight: '800' },
-  summaryRow: { flexDirection: 'row', gap: 10 },
+  summaryRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
   creditSummary: { flex: 1, backgroundColor: '#e5f1e9', borderRadius: 18, padding: 16, minHeight: 89 },
   debtSummary: { flex: 1, backgroundColor: '#fff0e8', borderRadius: 18, padding: 16, minHeight: 89 },
   summaryLabel: { color: '#64786e', fontSize: 10, fontWeight: '800', letterSpacing: 0.9 },
