@@ -443,14 +443,16 @@ export default function FinanceApp() {
               <Text style={styles.emptyCopy}>Aggiungi un conto per registrare entrate, uscite e trasferimenti.</Text>
               <Button label="Crea un conto" onPress={() => openAccountForm()} />
             </View>}
-            <SectionHeading title="Debiti e crediti" action="Apri ›" onPress={() => changeTab('obligations')} />
-            <Pressable style={styles.obligationsPreview} onPress={() => changeTab('obligations')} accessibilityRole="button">
-              <View style={styles.obligationsPreviewCell}><Text style={styles.obligationsPreviewLabel}>DA RICEVERE</Text>
-                <Text style={styles.obligationsPreviewCredit}>{euro(openCredits)}</Text></View>
-              <View style={styles.obligationsPreviewCell}><Text style={styles.obligationsPreviewLabel}>DA RESTITUIRE</Text>
-                <Text style={styles.obligationsPreviewDebt}>{euro(openDebts)}</Text></View>
-              <Text style={styles.rowChevron}>›</Text>
-            </Pressable>
+            {(openCredits !== 0 || openDebts !== 0) && <>
+              <SectionHeading title="Debiti e crediti" action="Apri ›" onPress={() => changeTab('obligations')} />
+              <Pressable style={styles.obligationsPreview} onPress={() => changeTab('obligations')} accessibilityRole="button">
+                <View style={styles.obligationsPreviewCell}><Text style={styles.obligationsPreviewLabel}>DA RICEVERE</Text>
+                  <Text style={styles.obligationsPreviewCredit}>{euro(openCredits)}</Text></View>
+                <View style={styles.obligationsPreviewCell}><Text style={styles.obligationsPreviewLabel}>DA RESTITUIRE</Text>
+                  <Text style={styles.obligationsPreviewDebt}>{euro(openDebts)}</Text></View>
+                <Text style={styles.rowChevron}>›</Text>
+              </Pressable>
+            </>}
             {pendingTransfers.length > 0 && <Pressable style={styles.row} accessibilityRole="button"
               onPress={() => changeTab('accounts')}>
               <Text style={[styles.rowMain, styles.rowTitle]}>Trasferimenti pendenti</Text>
