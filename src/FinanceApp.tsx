@@ -20,7 +20,7 @@ import ObligationsScreen from './ObligationsScreen';
 import { importInitialData } from './initialImport';
 import { exportCsv } from './exportCsv';
 
-type Tab = 'home' | 'accounts' | 'recurrences' | 'obligations' | 'settings';
+type Tab = 'home' | 'accounts' | 'recurrences' | 'obligations' | 'statistics' | 'settings';
 const euro = (cents: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(cents / 100);
 const frequencyLabel: Record<Frequency, string> = { weekly: 'Settimanale', monthly: 'Mensile', yearly: 'Annuale' };
 
@@ -119,7 +119,6 @@ export default function FinanceApp() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const formSteps = useFormSteps();
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
   const [historyAccount, setHistoryAccount] = useState(0);
   const [historyMonth, setHistoryMonth] = useState(() => today().slice(0, 7));
@@ -317,7 +316,7 @@ export default function FinanceApp() {
     item.recurrence_id !== null && item.kind === 'expense' && item.date.startsWith(month)
       ? sum + item.amount_cents : sum, 0);
   const historySearch = historyQuery.trim().toLocaleLowerCase('it-IT');
-  const historyResults = historyOpen ? movements.filter(item => {
+  const historyResults = tab === 'statistics' ? movements.filter(item => {
     if (!allHistory && !item.date.startsWith(historyMonth)) return false;
     if (historyAccount !== 0 && item.from_account_id !== historyAccount && item.to_account_id !== historyAccount) return false;
     const searchable = [item.description, item.from_name, item.to_name, formatDate(item.date),
@@ -453,7 +452,7 @@ export default function FinanceApp() {
               <Text style={[styles.rowMain, styles.rowTitle]}>Trasferimenti pendenti</Text>
               <Text style={styles.rowAmount}>{pendingTransfers.length} ›</Text>
             </Pressable>}
-            <SectionHeading title="Ultimi movimenti" action="Cerca e analizza ›" onPress={() => setHistoryOpen(true)} />
+            <SectionHeading title="Ultimi movimenti" action="Statistiche ›" onPress={() => changeTab('statistics')} />
             {movements.length === 0 && <Text style={styles.empty}>Nessun movimento registrato.</Text>}
             {movements.slice(0, 5).map(item => <MovementRow key={item.id} item={item}
               onPress={canEditMovement(item) ? () => editMovement(item) : undefined} />)}
@@ -626,6 +625,59 @@ export default function FinanceApp() {
             </Pressable>)}
           </>}
           {tab === 'obligations' && <ObligationsScreen accounts={accounts} obligations={obligations} onChanged={refresh} />}
+          {tab === 'statistics' && <>
+            <Text style={styles.pageTitle}>Statistiche</Text>
+            <SectionHeading title="Periodo" action={allHistory ? 'Solo un mese' : 'Tutti i mesi'}
+              onPress={() => { setAllHistory(!allHistory); setHistoryLimit(30); }} />
+            {allHistory ? <Text style={styles.muted}>Tutto lo storico</Text> : <View style={styles.row}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Mese precedente" onPress={() => shiftHistoryMonth(-1)}>
+                <Text style={styles.link}>‹</Text>
+              </Pressable>
+              <Text style={[styles.rowMain, styles.rowTitle]}>{new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(historyMonthDate)}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Mese successivo" onPress={() => shiftHistoryMonth(1)}>
+                <Text style={styles.link}>›</Text>
+              </Pressable>
+            </View>}
+
+            <View style={styles.summary}>
+              <Text style={styles.summaryLabel}>Entrate meno uscite</Text>
+              <Text style={styles.summaryValue}>{euro(historyIncome - historyExpenses)}</Text>
+            </View>
+            <View style={styles.stats}>
+              <View style={[styles.stat, styles.incomeStat]}>
+                <Text style={styles.statLabel}>Entrate</Text>
+                <Text style={styles.positive}>{euro(historyIncome)}</Text>
+              </View>
+              <View style={[styles.stat, styles.expenseStat]}>
+                <Text style={styles.statLabel}>Uscite</Text>
+                <Text style={styles.negative}>{euro(historyExpenses)}</Text>
+              </View>
+            </View>
+            <SectionHeading title="Filtra movimenti" />
+            <TextInput style={styles.input} placeholder="Cerca per descrizione, conto o data" accessibilityLabel="Cerca movimenti"
+              value={historyQuery} onChangeText={value => { setHistoryQuery(value); setHistoryLimit(30); }} />
+            <SelectField label="Sottoconto" value={historyAccount}
+              options={[{ value: 0, label: 'Tutti i sottoconti' }, ...accountChoices]}
+              onChange={id => { setHistoryAccount(id); setHistoryLimit(30); }} />
+            {topExpenses.length > 0 && <>
+              <SectionHeading title="Principali spese per descrizione" />
+              <View style={styles.detailGroup}>{topExpenses.map(item => (
+                <View key={item.label} style={styles.expenseBreakdown}>
+                  <View style={styles.detailLine}>
+                    <Text style={styles.rowMain}>{item.label} · {item.count}</Text>
+                    <Text style={styles.detailValue}>{euro(item.cents)}</Text>
+                  </View>
+                  <View style={styles.expenseTrack}>
+                    <View style={[styles.expenseFill, { width: `${100 * item.cents / historyExpenses}%` }]} />
+                  </View>
+                </View>
+              ))}</View>
+            </>}
+            <SectionHeading title={`Movimenti · ${historyResults.length}`} />
+            {historyResults.length === 0 && <Text style={styles.empty}>Nessun movimento trovato.</Text>}
+            {historyResults.slice(0, historyLimit).map(item => <MovementRow key={item.id} item={item} />)}
+            {historyResults.length > historyLimit && <Button label="Mostra altri movimenti" onPress={() => setHistoryLimit(historyLimit + 30)} />}
+          </>}
           {tab === 'settings' && <>
             <Pressable style={styles.backButton} onPress={() => changeTab('home')} accessibilityRole="button">
               <Text style={styles.back}>‹  Torna alla Home</Text>
@@ -657,58 +709,17 @@ export default function FinanceApp() {
       </ScrollView>
 
       {tab !== 'settings' && <View style={styles.tabs}>
-        {([['home', 'Home'], ['accounts', 'Conti'], ['recurrences', 'Ricorrenze'], ['obligations', 'Debiti']] as const).map(([key, label]) =>
+        {([['home', 'Home'], ['accounts', 'Conti'], ['statistics', 'Statistiche'], ['recurrences', 'Ricorrenze'], ['obligations', 'Debiti']] as const).map(([key, label]) =>
           <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
             style={[styles.tab, tab === key && styles.tabActive]} onPress={() => changeTab(key)}>
             <Text style={[styles.tabIcon, tab === key && styles.tabIconActive]}>
-              {key === 'home' ? '⌂' : key === 'accounts' ? '▤' : key === 'recurrences' ? '↻' : '⇄'}
+              {key === 'home' ? '⌂' : key === 'accounts' ? '▤' : key === 'statistics' ? '▥' : key === 'recurrences' ? '↻' : '⇄'}
             </Text>
-            <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
           </Pressable>)}
       </View>}
     </KeyboardAvoidingView>
 
-    <Modal visible={historyOpen} animationType="slide" onRequestClose={() => setHistoryOpen(false)}>
-      <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}>
-          <Pressable onPress={() => setHistoryOpen(false)} accessibilityRole="button"><Text style={styles.link}>‹ Indietro</Text></Pressable>
-          <Text style={styles.rowTitle}>Movimenti e statistiche</Text>
-        </View>
-        <ScrollView style={styles.flex} contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-          <TextInput style={styles.input} placeholder="Cerca per descrizione, conto o data" accessibilityLabel="Cerca movimenti"
-            value={historyQuery} onChangeText={value => { setHistoryQuery(value); setHistoryLimit(30); }} />
-          <SelectField label="Sottoconto" value={historyAccount}
-            options={[{ value: 0, label: 'Tutti i sottoconti' }, ...accountChoices]}
-            onChange={id => { setHistoryAccount(id); setHistoryLimit(30); }} />
-          <SectionHeading title="Periodo" action={allHistory ? 'Solo un mese' : 'Tutti i mesi'}
-            onPress={() => { setAllHistory(!allHistory); setHistoryLimit(30); }} />
-          {allHistory ? <Text style={styles.muted}>Tutto lo storico</Text> : <View style={styles.row}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Mese precedente" onPress={() => shiftHistoryMonth(-1)}>
-              <Text style={styles.link}>‹</Text>
-            </Pressable>
-            <Text style={[styles.rowMain, styles.rowTitle]}>{new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(historyMonthDate)}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Mese successivo" onPress={() => shiftHistoryMonth(1)}>
-              <Text style={styles.link}>›</Text>
-            </Pressable>
-          </View>}
-          <SectionHeading title="Riepilogo" />
-          <View style={styles.detailGroup}>
-            <DetailLine label="Entrate" value={euro(historyIncome)} />
-            <DetailLine label="Uscite" value={euro(historyExpenses)} />
-            <DetailLine label="Differenza" value={euro(historyIncome - historyExpenses)} />
-          </View>
-          {topExpenses.length > 0 && <>
-            <SectionHeading title="Principali spese per descrizione" />
-            <View style={styles.detailGroup}>{topExpenses.map(item => <DetailLine key={item.label}
-              label={`${item.label} · ${item.count}`} value={euro(item.cents)} />)}</View>
-          </>}
-          <SectionHeading title={`Movimenti · ${historyResults.length}`} />
-          {historyResults.length === 0 && <Text style={styles.empty}>Nessun movimento trovato.</Text>}
-          {historyResults.slice(0, historyLimit).map(item => <MovementRow key={item.id} item={item} />)}
-          {historyResults.length > historyLimit && <Button label="Mostra altri movimenti" onPress={() => setHistoryLimit(historyLimit + 30)} />}
-        </ScrollView>
-      </SafeAreaView></SafeAreaProvider>
-    </Modal>
     <Modal visible={selectedPending !== null} animationType="slide" onRequestClose={() => setSelectedPending(null)}>
       {selectedPending && <SafeAreaProvider><SafeAreaView style={styles.modalSafe} edges={['top', 'bottom']}>
         <FormHeader title="Trasferimento pendente" saveLabel="Arrivato" disabled={busy}
@@ -1017,6 +1028,9 @@ const styles = StyleSheet.create({
   incomeStat: { borderTopWidth: 3, borderTopColor: '#348c6a' },
   expenseStat: { borderTopWidth: 3, borderTopColor: '#c9816f' },
   statLabel: { color: '#65786d', fontSize: 12, fontWeight: '700', marginBottom: 8 },
+  expenseBreakdown: { paddingBottom: 10 },
+  expenseTrack: { height: 5, borderRadius: 3, backgroundColor: '#e5efe8', overflow: 'hidden' },
+  expenseFill: { height: 5, backgroundColor: '#28745f', borderRadius: 3 },
   positive: { color: '#176451', fontSize: 18, fontWeight: '800' },
   negative: { color: '#b34c43', fontSize: 18, fontWeight: '800' },
   dueBanner: { backgroundColor: '#fff4e4', borderWidth: 1, borderColor: '#f1d8b8', borderRadius: 17, paddingVertical: 16, paddingHorizontal: 17, marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 12 },
