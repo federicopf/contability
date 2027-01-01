@@ -296,11 +296,16 @@ export default function FinanceApp() {
   const dueIds = new Set(dueItems.map(item => item.id));
   const otherRecurrences = recurrences.filter(item => !dueIds.has(item.id));
   const month = today().slice(0, 7);
-  const monthlyRecurringEstimate = Math.round(recurrences.reduce((sum, item) => {
-    if (!item.active) return sum;
-    const occurrencesPerYear = item.frequency === 'weekly' ? 52 : item.frequency === 'monthly' ? 12 : 1;
-    return sum + item.amount_cents * occurrencesPerYear / 12;
-  }, 0));
+  let monthlyRecurringRemaining = 0;
+  for (const item of recurrences) {
+    if (!item.active) continue;
+    for (let date = item.next_due_date; date.slice(0, 7) <= month;) {
+      if (date.startsWith(month)) monthlyRecurringRemaining += item.amount_cents;
+      const next = nextDue(date, item.frequency, item.anchor_day, item.anchor_month);
+      if (next <= date) break;
+      date = next;
+    }
+  }
   const monthlyRecurringRecorded = movements.reduce((sum, item) =>
     item.recurrence_id !== null && item.kind === 'expense' && item.date.startsWith(month)
       ? sum + item.amount_cents : sum, 0);
@@ -572,12 +577,14 @@ export default function FinanceApp() {
                 <Text style={styles.addActionText}>+  Aggiungi</Text>
               </Pressable>
             </View>
+            <SectionHeading title={monthLabel} />
             <View style={styles.accountsTotal}>
-              <Text style={styles.accountsTotalLabel}>Media mensile delle ricorrenze attive</Text>
-              <Text style={styles.accountsTotalValue}>{euro(monthlyRecurringEstimate)}</Text>
+              <Text style={styles.accountsTotalLabel}>Totale previsto del mese</Text>
+              <Text style={styles.accountsTotalValue}>{euro(monthlyRecurringRecorded + monthlyRecurringRemaining)}</Text>
             </View>
             <View style={styles.detailGroup}>
-              <DetailLine label="Registrato questo mese" value={euro(monthlyRecurringRecorded)} />
+              <DetailLine label="Già registrato" value={euro(monthlyRecurringRecorded)} />
+              <DetailLine label="Ancora da pagare" value={euro(monthlyRecurringRemaining)} />
             </View>
             <View style={styles.accountsTotal}>
               <Text style={styles.accountsTotalLabel}>{pendingCount} da registrare</Text>
